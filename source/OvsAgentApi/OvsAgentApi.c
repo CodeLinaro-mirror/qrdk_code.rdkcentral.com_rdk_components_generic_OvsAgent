@@ -43,6 +43,7 @@ typedef struct ovs_agent_api_context
     bool            monitorFeedback; // true if successfully sent a monitor Feedback request
 } ovs_agent_api_context;
 
+static pthread_mutex_t ovs_agent_api_mutex = PTHREAD_MUTEX_INITIALIZER;
 static ovs_agent_api_context * g_handle = NULL;
 static const char* const g_cids[] = {"Unknown", "TestApp", "OvsAgent", "BridgeUtils", "MeshAgent"};
 
@@ -230,19 +231,23 @@ static const char * component_id_enum_to_string(OVS_COMPONENT_ID cid)
 
 bool ovs_agent_api_init(OVS_COMPONENT_ID cid)
 {
+    bool rtn = false;
     OVS_STATUS status;
     pthread_condattr_t condition_attr;
+
+    pthread_mutex_lock(&ovs_agent_api_mutex);
 
     if (g_handle)
     {
         OvsAgentApiDebug("%s already initialized.\n", __func__);
-        return true;
+        rtn = true;
+        goto cleanup;
     }
 
     if ((g_handle = (ovs_agent_api_context *)malloc(sizeof(ovs_agent_api_context))) == NULL)
     {
         fprintf(stderr, "%s failed to intialize context\n", __func__);
-        return false;
+        goto cleanup;
     }
 
     if (!open_log(OVS_AGENT_API_LOG_FILE, component_id_enum_to_string(cid)))
@@ -251,7 +256,7 @@ bool ovs_agent_api_init(OVS_COMPONENT_ID cid)
             OVS_AGENT_API_LOG_FILE);
         free(g_handle);
         g_handle = NULL;
-        return false;
+        goto cleanup;
     }
 
     g_handle->cid = cid;
@@ -270,7 +275,7 @@ bool ovs_agent_api_init(OVS_COMPONENT_ID cid)
         close_log();
         free(g_handle);
         g_handle = NULL;
-        return false;
+        goto cleanup;
     }
 
     if (pthread_mutex_init(&g_handle->mutex, NULL) != 0) {
@@ -279,19 +284,19 @@ bool ovs_agent_api_init(OVS_COMPONENT_ID cid)
         close_log();
         free(g_handle);
         g_handle = NULL;
-        return false;
+        goto cleanup;
     }
 
     pthread_condattr_init(&condition_attr);
     if (pthread_cond_init (&g_handle->condition, &condition_attr) != 0) {
-       OvsAgentApiError("%s failed to create intialize condition\n",__func__);
+        OvsAgentApiError("%s failed to create intialize condition\n",__func__);
 
-       pthread_mutex_destroy(&g_handle->mutex);
+        pthread_mutex_destroy(&g_handle->mutex);
         // TODO: deinit database connection
-       close_log();
-       free(g_handle);
-       g_handle = NULL;
-       return false;
+        close_log();
+        free(g_handle);
+        g_handle = NULL;
+        goto cleanup;
     }
 
     // TODO: Store ptr to transaction table within handle
@@ -305,19 +310,28 @@ bool ovs_agent_api_init(OVS_COMPONENT_ID cid)
         close_log();
         free(g_handle);
         g_handle = false;
-        return false;
+        goto cleanup;
     }
 
+    rtn = true;
     OvsAgentApiInfo("%s successfully initialized for cid %u.\n", __func__, cid);
-    return true;
+
+cleanup:
+    pthread_mutex_unlock(&ovs_agent_api_mutex);
+    return rtn;
 }
 
 bool ovs_agent_api_deinit(void)
 {
+    bool rtn = false;
+
+    pthread_mutex_lock(&ovs_agent_api_mutex);
+
     if (!g_handle)
     {
         fprintf(stderr, "%s already de-initialized.\n", __func__);
-        return true;
+        rtn = true;
+        goto cleanup;
     }
 
     OvsAgentApiInfo("%s de-initializing cid %u\n", __func__, g_handle->cid);
@@ -347,8 +361,11 @@ bool ovs_agent_api_deinit(void)
 
     free(g_handle);
     g_handle = NULL;
+    rtn = true;
 
-    return true;
+cleanup:
+    pthread_mutex_unlock(&ovs_agent_api_mutex);
+    return rtn;
 }
 
 void print_gateway_config(Gateway_Config * config)
@@ -508,16 +525,20 @@ static bool handle_monitor_insert_request(ovs_interact_request * request, ovs_in
 // TODO: pass param as pointer and delete it
 bool ovs_agent_api_interact(ovs_interact_request * request, ovs_interact_cb callback)
 {
+    bool rtn = false;
+
     if (!request)
     {
         return false;
     }
 
+    pthread_mutex_lock(&ovs_agent_api_mutex);
+
     if (!g_handle)
     {
         OvsAgentApiError("%s failed as the Ovs Agent Api was not initialized!\n",
             __func__);
-        return false;
+        goto cleanup;
     }
 
     print_rdkb_table_config(&request->table_config);
@@ -526,16 +547,21 @@ bool ovs_agent_api_interact(ovs_interact_request * request, ovs_interact_cb call
     {
         if (request->method == OVS_TRANSACT_METHOD)
         {
-            return handle_transact_insert_request(request, callback);
+            rtn = handle_transact_insert_request(request, callback);
+            goto cleanup;
         }
         else if (request->method == OVS_MONITOR_METHOD)
         { // OVS Agent case
-            return handle_monitor_insert_request(request, callback);
+            rtn = handle_monitor_insert_request(request, callback);
+            goto cleanup;
         }
     }
     OvsAgentApiDebug("%s Unsupported request operation=%d, method=%d\n",
         __func__, request->operation, request->method);
-    return false;
+
+cleanup:
+    pthread_mutex_unlock(&ovs_agent_api_mutex);
+    return rtn;
 }
 
 static bool initialize_gateway_config(Gateway_Config * config)
