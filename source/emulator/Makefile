@@ -16,16 +16,28 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-CC = gcc
-CPP = g++
-DB_API_LIBS = -L. -lgmock -lgtest -lpthread -lOvsDbApi -ljansson
-JSON_PARSER_API_LIBS = -L. -lgmock -lgtest -lpthread -lOvsDbApi -ljansson
-AGENT_API_LIBS = -L. -lgmock -lgtest -lpthread -lOvsAgentApi
-AGENT_LIBS = -L. -lgmock -lgtest -lpthread -lOvsAction
-INCLUDE = -I../include -I..
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-INCLUDE += -I../test/include/ccsp
+CC = gcc-11
+CPP = g++-11
+AR = gcc-ar-11
+GCOV = gcov-11
+else
+CC = gcc
+CPP = g++
+AR = ar
+GCOV = gcov
+endif
+
+DB_API_LIBS = -lgmock -lgtest -lpthread -lOvsDbApi -ljansson
+JSON_PARSER_API_LIBS = -lgmock -lgtest -lpthread -lOvsDbApi -ljansson
+AGENT_API_LIBS = -lgmock -lgtest -lpthread -lOvsAgentApi
+AGENT_LIBS = -lgmock -lgtest -lpthread -lOvsAction
+INCLUDE = -I../include -I..
+LDIR = -L.
+ifeq ($(UNAME_S),Darwin)
+INCLUDE += -I../test/include/ccsp -I$(INCDIR)
+LDIR += -L$(LIBDIR)
 endif
 
 CFLAGS = -g -fPIC -fno-builtin -c --coverage
@@ -106,20 +118,20 @@ all: tests html
 tests: $(DB_API_TEST_APP) $(AGENT_API_TEST_APP) $(AGENT_TEST_APP) $(JSON_PARSER_TEST_APP)
 
 $(DB_API_TEST_APP): libOvsDbApi.a $(OVSDB_TEST_SRC)
-	$(CPP) $(CXXFLAGS) $(INCLUDE) ../test/mocks/mock_ovsdb_socket.cpp $(OVSDB_TEST_SRC) -o $(DB_API_TEST_APP) $(DB_API_LIBS)
+	$(CPP) $(CXXFLAGS) $(INCLUDE) $(LDIR) ../test/mocks/mock_ovsdb_socket.cpp $(OVSDB_TEST_SRC) -o $(DB_API_TEST_APP) $(DB_API_LIBS)
 
 $(JSON_PARSER_TEST_APP): libOvsDbApi.a $(JSON_PARSER_TEST_SRC)
-	$(CPP) $(CXXFLAGS) $(INCLUDE)  ../test/mocks/MockJsonParser.cpp $(JSON_PARSER_TEST_SRC) -o $(JSON_PARSER_TEST_APP) $(JSON_PARSER_API_LIBS)
+	$(CPP) $(CXXFLAGS) $(INCLUDE) $(LDIR) ../test/mocks/MockJsonParser.cpp $(JSON_PARSER_TEST_SRC) -o $(JSON_PARSER_TEST_APP) $(JSON_PARSER_API_LIBS)
 
 $(AGENT_API_TEST_APP): libOvsAgentApi.a $(OVS_AGENT_API_TEST_SRC)
-	$(CPP) $(CXXFLAGS) $(INCLUDE) ../test/mocks/MockOvsDbApi.cpp $(OVS_AGENT_API_TEST_SRC) -o $(AGENT_API_TEST_APP) $(AGENT_API_LIBS)
+	$(CPP) $(CXXFLAGS) $(INCLUDE) $(LDIR) ../test/mocks/MockOvsDbApi.cpp $(OVS_AGENT_API_TEST_SRC) -o $(AGENT_API_TEST_APP) $(AGENT_API_LIBS)
 
 $(AGENT_TEST_APP): libOvsAction.a $(OVS_AGENT_TEST_SRC)
-	$(CPP) $(CXXFLAGS) $(INCLUDE) ../test/mocks/mock_utils.cpp ../test/mocks/mock_file_io.cpp ../test/mocks/mock_syscfg.cpp ../test/mocks/mock_cosa_api.cpp \
+	$(CPP) $(CXXFLAGS) $(INCLUDE) $(LDIR) ../test/mocks/mock_utils.cpp ../test/mocks/mock_file_io.cpp ../test/mocks/mock_syscfg.cpp ../test/mocks/mock_cosa_api.cpp \
 	$(OVS_AGENT_TEST_SRC) -o $(AGENT_TEST_APP) $(AGENT_LIBS)
 
 clean:
-	rm -rf ./libOvs*.a $(DB_API_TEST_APP) $(AGENT_API_TEST_APP) $(AGENT_TEST_APP) $(JSON_PARSER_TEST_APP) $(ALL_OBJ) $(ALL_GCOV) ./*.info html ./*.gcda ./*.gcno ./*.dSYM
+	rm -rf ./libOvs*.a $(DB_API_TEST_APP) $(AGENT_API_TEST_APP) $(AGENT_TEST_APP) $(JSON_PARSER_TEST_APP) $(ALL_OBJ) $(ALL_GCOV) ./*.info ./html ./*.gcda ./*.gcno ./*.dSYM
 
 %.o : %.c
 	$(CC) $(CFLAGS) $(INCLUDE) $< -o $@
@@ -128,34 +140,35 @@ clean:
 	$(CPP) $(CXXFLAGS) $(INCLUDE) $< -o $@
 
 libOvsDbApi.a : $(DB_API_OBJ) $(COM_OBJ_C)
-	ar rcs libOvsDbApi.a $(DB_API_OBJ) $(COM_OBJ_C)
+	$(AR) rcs libOvsDbApi.a $(DB_API_OBJ) $(COM_OBJ_C)
 
 libOvsAgentApi.a : $(AGENT_API_OBJ) $(COM_OBJ_C)
-	ar rcs libOvsAgentApi.a $(AGENT_API_OBJ) $(COM_OBJ_C)
+	$(AR) rcs libOvsAgentApi.a $(AGENT_API_OBJ) $(COM_OBJ_C)
 
 libOvsAction.a : $(ACT_OBJ) $(COM_OBJ_C)
-	ar rcs libOvsAction.a $(ACT_OBJ) $(COM_OBJ_C)
+	$(AR) rcs libOvsAction.a $(ACT_OBJ) $(COM_OBJ_C)
 
 html:
 	lcov --zerocounters --directory ../
 	./$(DB_API_TEST_APP)
-	lcov --capture --directory ../ --output-file OvsDbApi.info --test-name OvsDbApiTest
+	lcov --capture --directory ../ --output-file OvsDbApi.info --test-name OvsDbApiTest --gcov-tool $(GCOV)
 	lcov --extract OvsDbApi.info "`dirname \`pwd\``/*" --output-file OvsDbApi.info
 	lcov --remove OvsDbApi.info "`dirname \`pwd\``/test/*" -o OvsDbApi.info
 	lcov --zerocounters --directory ../
 	./$(AGENT_API_TEST_APP)
-	lcov --capture --directory ../ --output-file OvsAgentApi.info --test-name OvsAgentApiTest
+	lcov --capture --directory ../ --output-file OvsAgentApi.info --test-name OvsAgentApiTest --gcov-tool $(GCOV)
 	lcov --extract OvsAgentApi.info "`dirname \`pwd\``/*" --output-file OvsAgentApi.info
 	lcov --remove OvsAgentApi.info "`dirname \`pwd\``/test/*" -o OvsAgentApi.info
 	lcov --zerocounters --directory ../
 	./$(AGENT_TEST_APP)
-	lcov --capture --directory ../ --output-file OvsAgent.info --test-name OvsAgentTest
+	lcov --capture --directory ../ --output-file OvsAgent.info --test-name OvsAgentTest --gcov-tool $(GCOV)
 	lcov --extract OvsAgent.info "`dirname \`pwd\``/*" --output-file OvsAgent.info
 	lcov --remove OvsAgent.info "`dirname \`pwd\``/test/*" -o OvsAgent.info
 	./$(JSON_PARSER_TEST_APP)
-	lcov --capture --directory ../ --output-file JsonParser.info --test-name JsonParserTest
+	lcov --capture --directory ../ --output-file JsonParser.info --test-name JsonParserTest --gcov-tool $(GCOV)
 	lcov --extract JsonParser.info "`dirname \`pwd\``/*" --output-file JsonParser.info
 	lcov --remove JsonParser.info "`dirname \`pwd\``/test/*" -o JsonParser.info
+	lcov --zerocounters --directory ../
 	genhtml OvsDbApi.info OvsAgentApi.info OvsAgent.info JsonParser.info \
 		--output-directory html --title "OVS Agent Unit Tests" \
 		--show-details --legend

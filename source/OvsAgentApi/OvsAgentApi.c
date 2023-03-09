@@ -49,22 +49,52 @@ static const char* const g_cids[] = {"Unknown", "TestApp", "OvsAgent", "BridgeUt
 
 static void signal_callback_completion()
 {
-    if (g_handle->blocked)
+    pthread_mutex_lock(&g_handle->mutex);
+    pthread_cond_signal(&g_handle->condition);
+    pthread_mutex_unlock(&g_handle->mutex);
+}
+
+static bool delete_table_entries(char * req_uuid)
+{
+    bool rtn = true;
+
+    if (!req_uuid)
     {
-        pthread_mutex_lock(&g_handle->mutex);
-        g_handle->blocked = false;
-        pthread_cond_signal(&g_handle->condition);
-        pthread_mutex_unlock(&g_handle->mutex);
+        return false;
     }
+
+    // delete entry in Gateway_Config table using _uuid field as key
+    if (ovsdb_delete(OVS_GW_CONFIG_TABLE, OVSDB_TABLE_UUID, req_uuid) !=
+        OVS_SUCCESS_STATUS)
+    {
+        OvsAgentApiError("%s failed to delete %s: %s in Table: %d\n",
+            __func__, OVSDB_TABLE_UUID, req_uuid, OVS_GW_CONFIG_TABLE);
+        rtn = false;
+    }
+
+    // delete entry in Feedback table using req_uuid field as key
+    if (ovsdb_delete(OVS_FEEDBACK_TABLE, FEEDBACK_REQ_UUID, req_uuid) !=
+        OVS_SUCCESS_STATUS)
+    {
+        OvsAgentApiError("%s failed to delete %s: %s in Table: %d\n",
+            __func__, FEEDBACK_REQ_UUID, req_uuid, OVS_FEEDBACK_TABLE);
+        rtn = false;
+    }
+    return rtn;
 }
 
 // wait for both callbacks or timeout to occur
-static OVS_STATUS wait_for_callback_completion(int timeoutSecs)
+static OVS_STATUS wait_for_callback_completion(char * rid, int timeoutSecs)
 {
     OVS_STATUS status = OVS_FAILED_STATUS;
     struct timespec ts;
     struct timespec now;
     int result;
+
+    if (!rid)
+    {
+        return status;
+    }
 
     memset(&ts, 0, sizeof(struct timespec));
     memset(&now, 0, sizeof(struct timespec));
@@ -79,19 +109,23 @@ static OVS_STATUS wait_for_callback_completion(int timeoutSecs)
     {
         result = pthread_cond_timedwait(&g_handle->condition, &g_handle->mutex, &ts);
         if (result == ETIMEDOUT)
-        {
-            OvsAgentApiError("%s pthread_cond_timedwait TIMED OUT!!!\n", __FUNCTION__);
+        {   // TODO: delete entry in both Gateway_Config and Feedback table if present
+            OvsAgentApiError("%s pthread_cond_timedwait TIMED OUT for rId: %s!!!\n",
+                __FUNCTION__, rid);
             g_handle->blocked = false;
             status = OVS_TIMED_OUT_STATUS;
         }
         else if (result == 0)
         {
-            OvsAgentApiDebug("%s pthread_cond_timedwait SIGNALLED OK!!!\n", __FUNCTION__);
+            OvsAgentApiDebug("%s pthread_cond_timedwait SIGNALLED OK for rId: %s!!!\n",
+                __FUNCTION__, rid);
+            g_handle->blocked = false;
             status = OVS_SUCCESS_STATUS;
         }
         else
         {
-            OvsAgentApiError("%s pthread_cond_timedwait ERROR!!!\n", __FUNCTION__);
+            OvsAgentApiError("%s pthread_cond_timedwait ERROR for rId: %s!!!\n",
+                __FUNCTION__, rid);
             g_handle->blocked = false;
             status = OVS_TIMED_WAIT_ERROR_STATUS;
         }
@@ -106,6 +140,7 @@ static void ovs_agent_api_monitor_feedback_callback(OVS_STATUS status,
     Rdkb_Table_Config * table_config)
 {
     Feedback * feedback = NULL;
+    bool found = false;
     OvsAgentApiDebug("%s Rcvd monitor callback with Status: %d, Table Config: %p\n",
         __func__, status, table_config);
 
@@ -125,39 +160,37 @@ static void ovs_agent_api_monitor_feedback_callback(OVS_STATUS status,
     }
 
     feedback = (Feedback *)table_config->config;
-    OvsAgentApiDebug("%s Rcvd monitor callback Config: %p, Table: %d, Status: %d, Uuid: %s\n",
-        __func__, feedback, table_config->table.id, feedback->status, feedback->req_uuid);
+    OvsAgentApiInfo("%s Rcvd monitor callback Table: %d, Config: %p, Status: %d, Uuid: %s\n",
+        __func__, table_config->table.id, feedback, feedback->status, feedback->req_uuid);
 
-    if (!complete_transaction(feedback->req_uuid, feedback->status))
+    if (!complete_transaction(feedback->req_uuid, feedback->status, &found))
     {
-        OvsAgentApiError("%s failed to complete transaction for Table: %d, Status: %d, Uuid: %s\n",
-            __func__, table_config->table.id, feedback->status, feedback->req_uuid);
+        if (found)
+        {
+            OvsAgentApiError(
+                "%s failed to complete transaction for Table: %d, Status: %d, Uuid: %s\n",
+                __func__, table_config->table.id, feedback->status, feedback->req_uuid);
+        }
+        else
+        {
+            OvsAgentApiWarning(
+                "%s unable to find transaction for Table: %d, Status: %d, Uuid: %s\n",
+                __func__, table_config->table.id, feedback->status, feedback->req_uuid);
+        }
         //callback(OVS_FAILED_STATUS); // TODO Call callback to notify RDKB Component and update transaction as failed and free transaction
         return;
     }
 
+    /* Alternate design approach. Move ovsdb_delete calls to caller thread's
+       wait_for_callback_completion method. This way, even if an operation
+       times out, the entries in the Gateway_Config and Feedback tables are
+       still deleted and don't accumulate. */
+
+    // delete entry in Gateway_Config and Feedback tables
+    (void)delete_table_entries(feedback->req_uuid);
+
     OvsAgentApiDebug("%s: succeeded for Table: %d, Status: %d, Uuid: %s\n", __func__,
         table_config->table.id, feedback->status, feedback->req_uuid);
-
-    // delete entry in Gateway_Config table using _uuid field as key
-    if (ovsdb_delete(OVS_GW_CONFIG_TABLE, OVSDB_TABLE_UUID, feedback->req_uuid) !=
-        OVS_SUCCESS_STATUS)
-    {
-        OvsAgentApiError("%s failed to delete _uuid: %s in Table: %d\n",
-            __func__, feedback->req_uuid, OVS_GW_CONFIG_TABLE);
-        return;
-    }
-
-    // delete entry in Feedback table using req_uuid field as key
-    if (ovsdb_delete(table_config->table.id, FEEDBACK_REQ_UUID,
-        feedback->req_uuid) != OVS_SUCCESS_STATUS)
-    {
-        OvsAgentApiError("%s failed to delete %s: %s in Table: %d\n",
-            __func__, FEEDBACK_REQ_UUID, feedback->req_uuid,
-            table_config->table.id);
-        return;
-    }
-
     signal_callback_completion();
 }
 
@@ -197,12 +230,14 @@ static void ovs_agent_api_write_callback(const char * rid, const OvsDb_Base_Rece
 {
     OvsDb_Insert_Receipt * receipt = (OvsDb_Insert_Receipt *)receipt_result;
 
-    OvsAgentApiDebug("%s Rcvd write callback for rId: %s, Receipt Id: %d\n", __func__,
-        (rid ? rid : "NULL"), (receipt ? receipt->receipt_id : -1));
+    OvsAgentApiInfo("%s Rcvd write callback for rId: %s, Receipt Id: %d, Uuid: %s\n",
+        __func__, (rid ? rid : "NULL"), (receipt ? receipt->receipt_id : -1),
+        (receipt ? receipt->uuid : "NULL"));
 
     if (!receipt || receipt->receipt_id != OVSDB_INSERT_RECEIPT_ID)
     {
-        OvsAgentApiWarning("%s received invalid receipt\n", __func__);
+        OvsAgentApiWarning("%s received invalid receipt, rId: %s, Receipt Id: %d\n",
+            __func__, (rid ? rid : "NULL"), (receipt ? receipt->receipt_id : -1));
         //callback(OVS_FAILED_STATUS); // TODO Call callback to notify RDKB Component and update transaction as failed and free transaction
         return;
     }
@@ -451,13 +486,14 @@ static bool handle_transact_insert_request(ovs_interact_request * request, ovs_i
 
         if (!insert_transaction(rid, callback, &request->table_config))
         {
+            g_handle->blocked = false;
             OvsAgentApiError("%s failed to create transaction with rId %s!\n",
                 __func__, rid);
             return false;
         }
     }
 
-    OvsAgentApiDebug("%s Doing a %s ovsdb_write with rId: %s, Table: %d, Callback: %s\n",
+    OvsAgentApiInfo("%s Doing a %s ovsdb_write with rId: %s, Table: %d, Callback: %s\n",
         __func__, (request->block_mode ? "BLOCKED" : "UNBLOCKED"), rid,
         request->table_config.table.id, (cb ? "NON-NULL" : "NULL"));
     status = ovsdb_write(rid, &request->table_config, cb);
@@ -479,13 +515,15 @@ static bool handle_transact_insert_request(ovs_interact_request * request, ovs_i
     } // else block mode is enabled
     else
     {
-        status = wait_for_callback_completion(OVS_BLOCK_MODE_TIMEOUT_SECS);
+        status = wait_for_callback_completion(rid, OVS_BLOCK_MODE_TIMEOUT_SECS);
     }
 
 cleanup:
     if (status == OVS_SUCCESS_STATUS)
     {
-        rtn = true;
+        OvsAgentApiInfo("%s rId: %s, status: %d, rtn: SUCCESS\n", __func__,
+            rid, status);
+        return true;
     }
     else if (!delete_transaction(rid))
     {
@@ -493,8 +531,7 @@ cleanup:
             __func__, rid);
     }
 
-    OvsAgentApiInfo("%s rId: %s, status: %d, rtn: %s\n", __func__, rid, status,
-        (rtn?"SUCCESS":"ERROR"));
+    OvsAgentApiError("%s rId: %s, status: %d, rtn: ERROR\n", __func__, rid, status);
     return rtn;
 }
 

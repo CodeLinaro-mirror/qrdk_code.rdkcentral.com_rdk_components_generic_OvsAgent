@@ -38,14 +38,14 @@ static void gwconf_mon_cb(OVS_STATUS status, Rdkb_Table_Config * table_config)
     }
 
     ovs_table_config = (OvsAgent_Table_Config *) table_config;
-
     Gateway_Config* config = (Gateway_Config *)table_config->config;
-    OvsAgentDebug("Ovs Agent callback Uuid: %s\n", ovs_table_config->uuid);
+    OvsAgentInfo("%s received for Table: %d, Config: %p, Uuid: %s\n", __func__,
+        table_config->table.id, table_config->config, ovs_table_config->uuid);
     OvsAgentDebug(
-        "Gateway Config if_name: %s, if_type: %d, if_cmd: %d, inet_addr: %s, netmask: %s, gre_remote_inet_addr: %s, gre_local_inet_addr: %s, parent_ifname: %s, mtu: %d, parent_bridge: %s, vlan_id: %d\n",
+        "Gateway Config if_name: %s, if_type: %d, if_cmd: %d, inet_addr: %s, netmask: %s, gre_(remote_inet_addr: %s, local_inet_addr: %s), parent_(ifname: %s, bridge: %s), mtu: %d, vlan_id: %d\n",
         config->if_name, config->if_type, config->if_cmd, config->inet_addr,
         config->netmask, config->gre_remote_inet_addr, config->gre_local_inet_addr,
-        config->parent_ifname, config->mtu, config->parent_bridge, config->vlan_id);
+        config->parent_ifname, config->parent_bridge, config->mtu, config->vlan_id);
 
     ret = ovs_action_gateway_config(config);
 
@@ -61,13 +61,15 @@ static void gwconf_mon_cb(OVS_STATUS status, Rdkb_Table_Config * table_config)
     request.table_config.config = &fb;
     if (!ovs_agent_api_interact(&request, NULL))
     {
-        OvsAgentError("%s interact transact table %d failed.\n", __func__,
-            request.table_config.table.id);
+        OvsAgentError("%s interact Table: %d, Config: %p failed for Uuid: %s\n",
+            __func__, request.table_config.table.id, request.table_config.config,
+            fb.req_uuid);
         return;
     }
 
-    OvsAgentInfo("%s interact transact table %d succeeded.\n", __func__,
-        request.table_config.table.id);
+    OvsAgentInfo("%s interact Table: %d, Config: %p succeeded for Uuid: %s\n",
+        __func__, request.table_config.table.id, request.table_config.config,
+        fb.req_uuid);
 }
 
 bool OvsAgentDeinit()

@@ -79,9 +79,10 @@ bool update_transaction(const char * rid, const char * uuid);
  *
  * @param[in] uuid The UUID associated with the DB transaction.
  * @param[in] status The returned status code of the DB transaction.
+ * @param[out] found Indicates whether the given uuid was found in the list.
  *
  * @return boolean true indicating success, false indicating failure.
 */
-bool complete_transaction(char * uuid, OVS_STATUS status);
+bool complete_transaction(char * uuid, OVS_STATUS status, bool * found);
 
 #endif /* TRANSACTION_INTERFACE_H_ */

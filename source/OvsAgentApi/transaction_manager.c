@@ -63,7 +63,7 @@ static unsigned int hash_code(unsigned int key, unsigned int tableSize)
 static void init_transaction_table(Transaction_Table * transactionTable)
 {
     unsigned int i;
-    OvsAgentApiDebug("%s Table: %p(%p), Size: %u\n", __func__,
+    OvsAgentApiDebug("%s table: %p(%p), Size: %u\n", __func__,
         transactionTable, transactionTable->elements, transactionTable->size);
     for (i=0; i<transactionTable->size; i++)
     {
@@ -98,7 +98,7 @@ static Transaction_Table * create_transaction_table(unsigned int size)
     }
 
     transactionTable->size = size;
-    OvsAgentApiDebug("%s Table: %p, Elements: %p, Size: %u\n", __func__,
+    OvsAgentApiDebug("%s table: %p, Elements: %p, Size: %u\n", __func__,
         transactionTable, transactionTable->elements, transactionTable->size);
     return transactionTable;
 }
@@ -113,7 +113,7 @@ static bool destroy_transaction(Transaction_Entry * transaction)
     OvsAgentApiDebug("%s %p with Id: %u\n", __func__, transaction, transaction->id);
     if (transaction->table_config.config)
     {
-        OvsAgentApiDebug("%s free'ing Id: %u, Table %d, Config: %p\n", __func__,
+        OvsAgentApiDebug("%s free'ing Id: %u, Table: %d, Config: %p\n", __func__,
             transaction->id, transaction->table_config.table.id,
             transaction->table_config.config);
         free(transaction->table_config.config);
@@ -145,7 +145,7 @@ bool init_transaction_manager(void)
     init_transaction_table(table);
 
     g_transaction_table = table;
-    OvsAgentApiDebug("%s Table: %p, Elements: %p, Size: %u\n", __func__,
+    OvsAgentApiDebug("%s table: %p, Elements: %p, Size: %u\n", __func__,
         g_transaction_table, g_transaction_table->elements, g_transaction_table->size);
     return true;
 }
@@ -223,14 +223,14 @@ static bool find_transaction_key(char * uuid, unsigned int * key)
     for (i=0; i<g_transaction_table->size; i++)
     {
         transaction = g_transaction_table->elements[i];
-        if (transaction && !strncmp(transaction->uuid, uuid, MAX_UUID_LEN))
+        if (transaction && (strncmp(transaction->uuid, uuid, MAX_UUID_LEN) == 0))
         {
             OvsAgentApiDebug("%s Found Uuid %s at key %u.\n", __func__, uuid, i);
             *key = i;
             return true;
         }
     }
-    OvsAgentApiWarning("%s failed to find Uuid %s!\n", __func__, uuid);
+    OvsAgentApiDebug("%s unable to find Uuid %s!\n", __func__, uuid);
     return false;
 }
 
@@ -341,7 +341,7 @@ static Transaction_Entry * create_transaction(unsigned int id, ovs_interact_cb c
     transaction->table_config = *table_config; // shallow copy, transfers ownership of config ptr member
     transaction->status = OVS_UNKNOWN_STATUS;
 
-    OvsAgentApiDebug("%s: created Transaction %p Id: %u, Table %d, Config %p\n",
+    OvsAgentApiDebug("%s: created Transaction %p Id: %u, Table: %d, Config: %p\n",
         __func__, transaction, id, table_config->table.id, table_config->config);
     return transaction;
 }
@@ -419,22 +419,27 @@ bool update_transaction(const char * rid, const char * uuid)
     return update_transaction_uuid(id, uuid);
 }
 
-bool complete_transaction(char * uuid, OVS_STATUS status)
+bool complete_transaction(char * uuid, OVS_STATUS status, bool * found)
 {
-    unsigned key = 0;
+    unsigned int key = 0;
     Transaction_Entry * transaction = NULL;
     OvsAgentApiDebug("%s: Uuid: %s, Status: %d\n", __func__,
         (uuid ? uuid : "NULL"), status);
-    if (!uuid)
+
+    if (!uuid || !found)
     {
-        OvsAgentApiError("%s Uuid is NULL\n", __func__);
+        OvsAgentApiError("%s Input parameter is NULL\n", __func__);
         return false;
     }
+
+    *found = false;
     if (!find_transaction_key(uuid, &key))
     {
-        OvsAgentApiError("%s failed to find Uuid %s\n", __func__, uuid);
+        OvsAgentApiDebug("%s unable to find Uuid %s\n", __func__, uuid);
         return false;
     }
+    *found = true;
+
     // Get the transaction entry, update it, call callback and finally remove it
     transaction = remove_transaction_table(key);
     if (!transaction)
@@ -450,7 +455,7 @@ bool complete_transaction(char * uuid, OVS_STATUS status)
     if (transaction->callback)
     {
         OvsAgentApiDebug(
-            "%s calling callback for Id: %u, Uuid: %s, Status: %d, Table %d, Config: %p\n",
+            "%s calling callback for Id: %u, Uuid: %s, Status: %d, Table: %d, Config: %p\n",
             __func__, transaction->id, uuid, status, transaction->table_config.table.id,
             transaction->table_config.config);
         transaction->callback(status, &transaction->table_config);

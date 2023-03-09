@@ -205,7 +205,7 @@ OVS_STATUS ovsdb_write(const char* rID, Rdkb_Table_Config* config, ovsdb_receipt
     }
 
     free(str_json);
-    OvsDbApiInfo("%s successfully wrote %zd/%zu bytes for rId %s to socket.\n",
+    OvsDbApiDebug("%s successfully wrote %zd/%zu bytes for rId %s to socket.\n",
         __func__, size, len, rID);
     return status;
 }
@@ -370,7 +370,7 @@ OVS_STATUS ovsdb_delete(OVS_TABLE ovsdb_table, const char * key, const char * va
     }
 
     free(str_json);
-    OvsDbApiInfo("%s successfully wrote %zd/%zu bytes to socket.\n", __func__,
+    OvsDbApiDebug("%s successfully wrote %zd/%zu bytes to socket.\n", __func__,
         size, len);
     return status;
 }
