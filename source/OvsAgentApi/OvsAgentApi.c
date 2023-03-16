@@ -88,7 +88,6 @@ static OVS_STATUS wait_for_callback_completion(char * rid, int timeoutSecs)
 {
     OVS_STATUS status = OVS_FAILED_STATUS;
     struct timespec ts;
-    struct timespec now;
     int result;
 
     if (!rid)
@@ -97,12 +96,11 @@ static OVS_STATUS wait_for_callback_completion(char * rid, int timeoutSecs)
     }
 
     memset(&ts, 0, sizeof(struct timespec));
-    memset(&now, 0, sizeof(struct timespec));
 
     pthread_mutex_lock(&g_handle->mutex);
 
-    clock_gettime(CLOCK_REALTIME, &now);
-    ts.tv_sec = now.tv_sec + timeoutSecs;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += timeoutSecs;
 
     OvsAgentApiDebug("%s waiting for %d secs...\n", __FUNCTION__, timeoutSecs);
     while (g_handle->blocked)
