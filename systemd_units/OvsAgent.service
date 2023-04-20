@@ -31,7 +31,6 @@ ExecStartPre=-/bin/sh -c 'rm -rf /tmp/ovsagent_initialized'
 ExecStart=-/bin/sh -c '/usr/ccsp/ovsagent/syscfg_check.sh'
 Restart=on-failure
 
-StandardOutput=syslog+console
 
 [Install]
 WantedBy=multi-user.target

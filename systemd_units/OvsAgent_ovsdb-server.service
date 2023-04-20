@@ -26,7 +26,6 @@ ExecStart=/usr/ccsp/ovsagent/OvsAgent_ovsdb-server_check.sh ovs-start bootup
 ExecStop=/usr/ccsp/ovsagent/OvsAgent_ovsdb-server_check.sh ovs-stop
 Restart=on-failure
 
-StandardOutput=syslog+console
 
 [Install]
 WantedBy=OvsAgent.service
