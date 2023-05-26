@@ -21,7 +21,7 @@ Description=Waits to trigger OvsAgent.service.
 Documentation= man:systemd.path
 
 [Path]
-PathExists=/tmp/psm_initialized
+PathChanged=/tmp/psm_initialized
 
 [Install]
 WantedBy=multi-user.target
