@@ -20,6 +20,13 @@
 
 OPENSYNC_ENABLE="`syscfg get opensync`"
 OPENSYNC_ENABLE_LEGACY="`syscfg get opensync_enable`"
+OPENSYNC_44_ENABLE="`syscfg get opensync_44`"
+OPENSYNC_SCRIPTS_PATH=/usr/opensync/scripts
+if [ "$OPENSYNC_44_ENABLE" == "true" ]
+ then
+    echo "OPENSYNC_44_ENABLE is true"
+    OPENSYNC_SCRIPTS_PATH=/usr/opensync_44/scripts
+fi
 if [ "$OPENSYNC_ENABLE" != "true" ] && [ "$OPENSYNC_ENABLE_LEGACY" == "true" ]; then
     OPENSYNC_ENABLE="true"
     syscfg set "opensync" "true"
@@ -31,7 +38,7 @@ if [ $# -eq 0 ]; then
 else
  if [ "$OPENSYNC_ENABLE" == "true" ] || [ "$OneWiFiEnabled" == "true" ] ||
                                         [ -f /etc/WFO_enabled ];then
-  /usr/opensync/scripts/managers.init $@
+  $OPENSYNC_SCRIPTS_PATH/managers.init $@
  else
   /usr/plume/scripts/managers.init $@
  fi
