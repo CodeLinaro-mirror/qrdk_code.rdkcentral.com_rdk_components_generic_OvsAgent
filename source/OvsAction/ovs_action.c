@@ -67,6 +67,11 @@ static bool SetModelNum(const char * model_num, ovs_action_config * config)
         config->modelNum = OVS_CGM4331COM_MODEL;
         rtn = true;
     }
+    else if (strcmp(model_num, "CGA4332COM") == 0)
+    {
+        config->modelNum = OVS_CGA4332COM_MODEL;
+        rtn = true;
+    }
     else if (strcmp(model_num, "SR300") == 0)
     {
         config->modelNum = OVS_SR300_MODEL;
@@ -881,6 +886,7 @@ static OVS_STATUS ovs_setup_bridge_flows(Gateway_Config * req)
 
     // sets up OpenFlow flows for bridge related flows
     if (!g_ovsActionConfig.oneWifiEnabled && ((g_ovsActionConfig.modelNum == OVS_CGM4331COM_MODEL) ||
+        (g_ovsActionConfig.modelNum == OVS_CGA4332COM_MODEL) ||
         (g_ovsActionConfig.modelNum == OVS_CGM4981COM_MODEL) ||
 	(g_ovsActionConfig.modelNum == OVS_SR203_MODEL)))
     {
@@ -953,6 +959,7 @@ static OVS_STATUS ovs_setup_port_flows(Gateway_Config * req)
         if ((g_ovsActionConfig.modelNum == OVS_CGM4140COM_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_TG3482G_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_CGM4331COM_MODEL) ||
+            (g_ovsActionConfig.modelNum == OVS_CGA4332COM_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_CGM4981COM_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_TG4482A_MODEL))
         {
@@ -1188,7 +1195,11 @@ static OVS_STATUS ovs_addPort(Gateway_Config * req)
 
 OVS_STATUS ovs_action_init()
 {
+#ifdef BCI_RESIDENTIAL_SUPPORT
+    const char * model_num = "CGA4332COM";
+#else
     const char * model_num = getenv(MODEL_NUM);
+#endif
     if (!SetModelNum(model_num, &g_ovsActionConfig))
     {
         OvsActionError("%s failed to set Model Number property.\n", __func__);
