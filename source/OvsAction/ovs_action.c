@@ -29,6 +29,11 @@
 #define MAX_IP_ADDR_STR_LEN 15 // 12+3
 #define MAC_ADDR_STR_LEN    17 // 12+5
 
+#define OVS_PRIORITY_FILE "/tmp/of_priority_conf.txt"
+#define BUFF_SIZE 4
+#define TMP_STRING_SIZE 60
+#define CMD_BUFF_SIZE 4096
+
 typedef struct ovs_action_config
 {
     OVS_DEVICE_MODEL modelNum; // RDKB Device Model Number
@@ -1226,6 +1231,52 @@ OVS_STATUS ovs_action_init()
     return OVS_SUCCESS_STATUS;
 }
 
+void update_openflow_priority_conf()
+{
+    /*RDKB-50782, update the ovs open flow priority list to add the pod tunnel interfaces at the start to avoid DHCP offers getting lost*/
+    FILE *fp = NULL;
+    char buff[BUFF_SIZE] ={0};
+    int num_of_interfaces = 0;
+    char tmp_String[TMP_STRING_SIZE]={0};
+    char cmd[CMD_BUFF_SIZE]={0};
+    int index=0;
+
+    system("rm -rf /tmp/of_priority_conf.txt");
+    system("ovs-vsctl list-ifaces brlan0 |grep pgd >> /tmp/of_priority_conf.txt");
+    system("ovs-vsctl list-ifaces brlan0 |grep wl >> /tmp/of_priority_conf.txt");
+    system("ovs-vsctl list-ifaces brlan0 |grep eth >> /tmp/of_priority_conf.txt");
+
+    memset(cmd, '\0', CMD_BUFF_SIZE);
+    snprintf(cmd,CMD_BUFF_SIZE, "cat %s |wc -l",OVS_PRIORITY_FILE);
+    fp = popen(cmd, "r");
+    if( fp != NULL) {
+        fgets (buff, BUFF_SIZE, fp);
+        pclose(fp);
+    }
+    num_of_interfaces = atoi(buff);
+    memset(cmd, '\0', CMD_BUFF_SIZE);
+    snprintf(cmd, 4096, "/usr/bin/ovs-ofctl add-flow brlan0 in_port=LOCAL,dl_dst=ff:ff:ff:ff:ff:ff,dl_type=0x0800,udp,tp_src=67,tp_dst=68,actions=");
+    fp = fopen(OVS_PRIORITY_FILE, "r");
+    while(index < num_of_interfaces) {
+        if(fp != NULL) {
+            memset(tmp_String, '\0', TMP_STRING_SIZE);
+            fgets(tmp_String, TMP_STRING_SIZE, fp);
+            if( index != (num_of_interfaces-1))
+                tmp_String[strlen(tmp_String)-1]= ',';
+            else
+                tmp_String[strlen(tmp_String)-1]= '\0';
+            strcat(cmd,tmp_String);
+        }
+        index++;
+    }
+    if(fp != NULL)
+        fclose(fp);
+
+    if(num_of_interfaces)
+        system(cmd);
+    return;
+}
+
 OVS_STATUS ovs_action_gateway_config(Gateway_Config * req)
 {
     OVS_STATUS status = OVS_SUCCESS_STATUS;
@@ -1256,6 +1307,11 @@ OVS_STATUS ovs_action_gateway_config(Gateway_Config * req)
               req->if_type, req->if_name, req->if_cmd);
           status = ovs_addPort(req);
           break;
+    }
+
+    if ((g_ovsActionConfig.modelNum == OVS_SR203_MODEL || g_ovsActionConfig.modelNum == OVS_SR213_MODEL) && status == OVS_SUCCESS_STATUS && !strcmp(req->parent_bridge, BRLAN0_ETH_NAME))
+    {
+        update_openflow_priority_conf();
     }
     return status;
 }
