@@ -25,6 +25,7 @@
 #include "OvsAgentCore/OvsAgentLog.h"
 #include "OvsAgentCore/OvsAgent.h"
 #include "OvsAgentSsp/cosa_api.h"
+#include <sys/stat.h>
 
 static void gwconf_mon_cb(OVS_STATUS status, Rdkb_Table_Config * table_config)
 {
@@ -96,7 +97,6 @@ bool OvsAgentDeinit()
 
 bool OvsAgentInit()
 {
-    char cmd[250] = {0};
     ovs_interact_request request = {0};
 
     /* Initialize OvsAgent RDK Logger*/
@@ -154,8 +154,11 @@ bool OvsAgentInit()
     OvsAgentInfo("Ovs Agent interact monitor table %d succeeded.\n",
         request.table_config.table.id);
 
-    snprintf(cmd, 250, "touch %s", OVSAGENT_INIT_FILE);
-    system(cmd);
+    int fd = creat(OVSAGENT_INIT_FILE,S_IRUSR | S_IWUSR | S_IRGRP);
+    if(fd != -1)
+    {
+        close(fd);
+    }
 
     return true;
 }

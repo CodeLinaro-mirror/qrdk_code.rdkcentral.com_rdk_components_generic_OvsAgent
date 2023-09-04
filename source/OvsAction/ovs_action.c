@@ -24,6 +24,7 @@
 #include "OvsAction/ovs_action.h"
 #include "OvsAction/syscfg.h"
 #include "OvsAgentSsp/cosa_api.h"
+#include "secure_wrapper.h"
 
 #define MIN_IP_ADDR_STR_LEN 7  // 4+3
 #define MAX_IP_ADDR_STR_LEN 15 // 12+3
@@ -145,17 +146,14 @@ static OVS_STATUS setupAndRestoreEthSwitchCmds(char *ifName, char *ifPath,
     char parentBridge[32] = {0};
     bool found = false;
     OVS_STATUS status = OVS_SUCCESS_STATUS;
-    char cmd[250] = {0};
 
     OvsActionDebug("%s: Ethernet Port %s exists at %s, under %s, with vlan %s\n",
         __func__, restoreIfName, restorePath, restoreBridge, restoreVlan);
 
     if (restoreBridge)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ovs-vsctl del-port %s %s", restoreBridge, restoreIfName);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-vsctl del-port %s %s\n", __func__, restoreBridge, restoreIfName);
+        v_secure_system("ovs-vsctl del-port %s %s", restoreBridge, restoreIfName);
     }
 
     // find the parent bridge of the interface and remove it
@@ -166,46 +164,38 @@ static OVS_STATUS setupAndRestoreEthSwitchCmds(char *ifName, char *ifPath,
     }
     if (found)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ovs-vsctl del-port %s %s", parentBridge, ifName);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-vsctl del-port %s %s\n", __func__,  parentBridge, ifName);
+        v_secure_system("ovs-vsctl del-port %s %s", parentBridge, ifName);
     }
 
     OvsActionDebug("%s Cmd: /bin/vlan_util add_group dummy100 100\n", __func__);
-    system("/bin/vlan_util add_group dummy100 100");
+    v_secure_system("/bin/vlan_util add_group dummy100 100");
 
     OvsActionDebug("%s Cmd: /bin/vlan_util add_group dummy101 101\n", __func__);
-    system("/bin/vlan_util add_group dummy101 101");
+    v_secure_system("/bin/vlan_util add_group dummy101 101");
 
     OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy100 eth_0\n", __func__);
-    system("/bin/vlan_util add_interface dummy100 eth_0");
+    v_secure_system("/bin/vlan_util add_interface dummy100 eth_0");
 
     OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy101 eth_1\n", __func__);
-    system("/bin/vlan_util add_interface dummy101 eth_1");
+    v_secure_system("/bin/vlan_util add_interface dummy101 eth_1");
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "brctl delif dummy%s %s", ifVlan, ifName);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  ifVlan, ifName);
+    v_secure_system("brctl delif dummy%s %s", ifVlan, ifName);
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "brctl delif dummy%s %s", restoreVlan, restoreIfName);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  restoreVlan, restoreIfName);
+    v_secure_system("brctl delif dummy%s %s", restoreVlan, restoreIfName);
 
     OvsActionDebug("%s Cmd: ifconfig dummy100 down; brctl delbr dummy100\n", __func__);
-    system("ifconfig dummy100 down; brctl delbr dummy100");
+    v_secure_system("ifconfig dummy100 down; brctl delbr dummy100");
 
     OvsActionDebug("%s Cmd: ifconfig dummy101 down; brctl delbr dummy101\n", __func__);
-    system("ifconfig dummy101 down; brctl delbr dummy101");
+    v_secure_system("ifconfig dummy101 down; brctl delbr dummy101");
 
     if (restoreBridge)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ovs-vsctl add-port %s %s", restoreBridge, restoreIfName);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-vsctl add-port %s %s\n", __func__,restoreBridge, restoreIfName);
+        v_secure_system("ovs-vsctl add-port %s %s", restoreBridge, restoreIfName);
     }
 
     if (access(ifPath, F_OK) == 0)
@@ -230,34 +220,24 @@ static OVS_STATUS setupAndRestoreEthSwitchCmds(char *ifName, char *ifPath,
 static OVS_STATUS setupEthSwitchCmds(char *ifName, char *ifPath, char *ifVlan)
 {
     OVS_STATUS status = OVS_SUCCESS_STATUS;
-    char cmd[250] = {0};
 
-    snprintf(cmd, 250, "/bin/vlan_util add_group dummy%s %s", ifVlan, ifVlan);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: /bin/vlan_util add_group dummy%s %s\n", __func__, ifVlan, ifVlan);
+    v_secure_system("/bin/vlan_util add_group dummy%s %s", ifVlan, ifVlan);
 
     if (strcmp(ifName, PUMA7_ETH1_NAME) == 0)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "/bin/vlan_util add_interface dummy%s %s", ifVlan, PUMA7_PORT1_NAME);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy%s %s\n", __func__,  ifVlan, PUMA7_PORT1_NAME);
+        v_secure_system("/bin/vlan_util add_interface dummy%s "PUMA7_PORT1_NAME, ifVlan);
     }
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "/bin/vlan_util add_interface dummy%s %s", ifVlan, PUMA7_PORT2_NAME);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy%s %s\n", __func__, ifVlan, PUMA7_PORT2_NAME);
+    v_secure_system( "/bin/vlan_util add_interface dummy%s "PUMA7_PORT2_NAME, ifVlan);
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "brctl delif dummy%s %s", ifVlan, ifName);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  ifVlan, ifName);
+    v_secure_system("brctl delif dummy%s %s", ifVlan, ifName);
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "ifconfig dummy%s down; brctl delbr dummy%s", ifVlan, ifVlan);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: ifconfig dummy%s down; brctl delbr dummy%s\n", __func__, ifVlan, ifVlan);
+    v_secure_system("ifconfig dummy%s down; brctl delbr dummy%s", ifVlan, ifVlan);
 
     if (access(ifPath, F_OK) == 0)
     {
@@ -287,7 +267,6 @@ static OVS_STATUS ovs_setupEthSwitch(char *ifName)
     bool found = false;
     bool ethBhaulFound = false;
     OVS_STATUS status = OVS_SUCCESS_STATUS;
-    char cmd[250] = {0};
 
     if (!ifName)
     {
@@ -361,22 +340,14 @@ static OVS_STATUS ovs_setupEthSwitch(char *ifName)
     // restore ethernet bhaul, if present before
     if (ethBhaulFound)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ip link add link %s %s type vlan proto 802.1Q id %s",
-            PUMA7_ETH1_NAME, ETH_BHAUL_IF_NAME, ETH_BHAUL_VLAN);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ip link add link %s %s type vlan proto 802.1Q id %s\n", __func__,  PUMA7_ETH1_NAME, ETH_BHAUL_IF_NAME, ETH_BHAUL_VLAN);
+        v_secure_system("ip link add link "PUMA7_ETH1_NAME" "ETH_BHAUL_IF_NAME" type vlan proto 802.1Q id "ETH_BHAUL_VLAN);
 
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s up", ETH_BHAUL_IF_NAME);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ifconfig %s up\n", __func__,  ETH_BHAUL_IF_NAME);
+        v_secure_system("ifconfig "ETH_BHAUL_IF_NAME" up");
 
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ovs-vsctl add-port %s %s", ETH_BHAUL_BR_NAME,
-            ETH_BHAUL_IF_NAME);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-vsctl add-port %s %s\n", __func__,  ETH_BHAUL_BR_NAME,ETH_BHAUL_IF_NAME);
+        v_secure_system("ovs-vsctl add-port "ETH_BHAUL_BR_NAME" "ETH_BHAUL_IF_NAME);
     }
 
     return status;
@@ -405,12 +376,11 @@ static bool GetLan0IPAddess(char *ip_address, size_t size)
 // Fix for TCXB6-9125, ARRISXB6-12373, TCXB7-4051 and TCXB8-473
 static OVS_STATUS ovs_setup_admin_gui_access(Gateway_Config * req)
 {
-    char cmd[250] = {0};
     size_t len = 0;
     char ip_address[16] = {0};
     char mac_address[18] = {0};
     FILE *fp = NULL;
-
+    int ret = 0;
     if (!req)
     {
         return OVS_FAILED_STATUS;
@@ -425,23 +395,18 @@ static OVS_STATUS ovs_setup_admin_gui_access(Gateway_Config * req)
         return OVS_FAILED_STATUS;
     }
 
-    snprintf(cmd, 250, "ovs-ofctl --strict del-flows %s arp,nw_dst=%s/32",
-        req->parent_bridge, ip_address);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: ovs-ofctl --strict del-flows %s arp,nw_dst=%s/32\n", __func__,req->parent_bridge, ip_address);
+    ret = v_secure_system("ovs-ofctl --strict del-flows %s arp,nw_dst=%s/32",req->parent_bridge, ip_address);
+    OvsActionDebug("%s : ret val of  v_secure_system %d \n",__func__,ret);
 
-    memset(cmd, 0, sizeof (cmd));
-    snprintf(cmd, 250, "ovs-ofctl --strict del-flows %s ip,nw_dst=%s/32",
-        req->parent_bridge, ip_address);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: ovs-ofctl --strict del-flows %s ip,nw_dst=%s/32\n", __func__, req->parent_bridge, ip_address);
+    ret = v_secure_system( "ovs-ofctl --strict del-flows %s ip,nw_dst=%s/32",req->parent_bridge, ip_address);
+    OvsActionDebug("%s : ret val of  v_secure_system %d \n",__func__,ret);
 
     if (req->if_cmd != OVS_BR_REMOVE_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "cat /sys/class/net/lan0/address");
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        fp = popen(cmd, "r");
+        OvsActionDebug("%s Cmd: cat /sys/class/net/lan0/address\n", __func__);
+        fp = fopen("/sys/class/net/lan0/address", "r");
         if (!fp)
         {
             return OVS_FAILED_STATUS;
@@ -450,7 +415,7 @@ static OVS_STATUS ovs_setup_admin_gui_access(Gateway_Config * req)
         {
             break;
         }
-        pclose(fp);
+        fclose(fp);
         fp = NULL;
 
         len = strlen(mac_address);
@@ -461,19 +426,12 @@ static OVS_STATUS ovs_setup_admin_gui_access(Gateway_Config * req)
             OvsActionError("%s Invalid Mac Address len %zu\n", __func__, len);
             return OVS_FAILED_STATUS;
         }
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250,
-            "ovs-ofctl add-flow %s arp,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s",
-            req->parent_bridge, ip_address, mac_address, req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
-
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250,
-            "ovs-ofctl add-flow %s ip,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s",
-            req->parent_bridge, ip_address, mac_address, req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-ofctl add-flow %s arp,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s\n", __func__,req->parent_bridge, ip_address, mac_address, req->if_name);
+        ret = v_secure_system("ovs-ofctl add-flow %s arp,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s",req->parent_bridge, ip_address, mac_address, req->if_name);
+        OvsActionDebug("%s : OVS DEBUG3: ret val of  v_secure_system %d \n",__func__,ret);
+        OvsActionDebug("%s Cmd: ovs-ofctl add-flow %s ip,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s\n", __func__, req->parent_bridge, ip_address, mac_address, req->if_name);
+        ret = v_secure_system("ovs-ofctl add-flow %s ip,nw_dst=%s/32,actions=mod_dl_dst:%s,output:%s",req->parent_bridge, ip_address, mac_address, req->if_name);
+	OvsActionDebug("%s : ret val of  v_secure_system %d \n",__func__,ret);
     }
     return OVS_SUCCESS_STATUS;
 }
@@ -528,8 +486,8 @@ static OVS_STATUS ovs_block_mso_ui_access(Gateway_Config * req)
     const int numParams = (int)(sizeof(paramNames)/sizeof(*paramNames));
     parameterValStruct_t **paramValues = NULL;
     int paramSize = 0;
-    char cmd[250] = {0};
     size_t paramValueLen = 0;
+    int ret = 0;
 
     if (!req)
     {
@@ -554,24 +512,18 @@ static OVS_STATUS ovs_block_mso_ui_access(Gateway_Config * req)
         __func__, paramSize, paramValues[0]->parameterName,
         paramValues[0]->parameterValue, paramValueLen);
 
-    snprintf(cmd, 250, "ovs-ofctl --strict del-flows %s ipv6,ipv6_dst=%s/128",
-        req->parent_bridge, paramValues[0]->parameterValue);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
-
+    OvsActionDebug("%s Cmd: ovs-ofctl --strict del-flows %s ipv6,ipv6_dst=%s/128\n", __func__, req->parent_bridge, paramValues[0]->parameterValue);
+    ret = v_secure_system("ovs-ofctl --strict del-flows %s ipv6,ipv6_dst=%s/128",req->parent_bridge, paramValues[0]->parameterValue);
+    OvsActionDebug("%s : ret val of  v_secure_system %d \n",__func__,ret);
     if (req->if_cmd != OVS_BR_REMOVE_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250,
-            "ovs-ofctl add-flow %s ipv6,ipv6_dst=%s/128,actions=drop",
-            req->parent_bridge, paramValues[0]->parameterValue);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-ofctl add-flow %s ipv6,ipv6_dst=%s/128,actions=drop\n", __func__,req->parent_bridge, paramValues[0]->parameterValue);
+        ret = v_secure_system("ovs-ofctl add-flow %s ipv6,ipv6_dst=%s/128,actions=drop",req->parent_bridge, paramValues[0]->parameterValue);
+	OvsActionDebug("%s :  ret val of  v_secure_system %d \n",__func__,ret);
     }
 
     // Free the parameter values
     Cosa_FreeParamValues(paramSize, paramValues);
-
     return OVS_SUCCESS_STATUS;
 }
 
@@ -579,7 +531,7 @@ static OVS_STATUS ovs_block_mso_ui_access(Gateway_Config * req)
 static OVS_STATUS ovs_setup_brcm_wifi_flows(Gateway_Config * req)
 {
     int idx = 0;
-    char cmd[250] = {0};
+    int ret = 0;
     const unsigned int eth_types[] =
         {ETHER_TYPE_BRCM, ETHER_TYPE_BRCM_AIRIQ, ETHER_TYPE_802_1X};
 
@@ -598,19 +550,14 @@ static OVS_STATUS ovs_setup_brcm_wifi_flows(Gateway_Config * req)
             continue;
         }
 
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ovs-ofctl --strict del-flows %s \"dl_type=0x%04x, actions=%s\"",
-            req->parent_bridge, eth_types[idx], req->parent_bridge);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
-
+        OvsActionDebug("%s Cmd: ovs-ofctl --strict del-flows %s \"dl_type=0x%04x, actions=%s\"\n", __func__, req->parent_bridge, eth_types[idx], req->parent_bridge);
+        ret = v_secure_system("ovs-ofctl --strict del-flows %s \"dl_type=0x%04x, actions=%s\"",req->parent_bridge, eth_types[idx], req->parent_bridge);
+        OvsActionDebug("%s :  ret val of  v_secure_system %d \n",__func__,ret);
         if (req->if_cmd != OVS_BR_REMOVE_CMD)
         {
-            memset(cmd, 0, sizeof (cmd));
-            snprintf(cmd, 250, "ovs-ofctl add-flow %s \"dl_type=0x%04x, actions=%s\"",
-                req->parent_bridge, eth_types[idx], req->parent_bridge);
-            OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-            system(cmd);
+            OvsActionDebug("%s Cmd: ovs-ofctl add-flow %s \"dl_type=0x%04x, actions=%s\"\n", __func__, req->parent_bridge, eth_types[idx], req->parent_bridge);
+            ret = v_secure_system("ovs-ofctl add-flow %s \"dl_type=0x%04x, actions=%s\"",req->parent_bridge, eth_types[idx], req->parent_bridge);
+	    OvsActionDebug("%s : ret val of  v_secure_system %d \n",__func__,ret);
         }
     }
     return OVS_SUCCESS_STATUS;
@@ -620,7 +567,6 @@ static OVS_STATUS getExistingOvsParentBridge(char * if_name,
     char * existing_bridge, size_t size, bool * found)
 {
     size_t len = 0;
-    char cmd[250] = {0};
     char ports[128] = {0};
     FILE *fp = NULL;
     const char * ovsBridgeNotFoundPrefix = "ovs-vsctl:";
@@ -631,9 +577,8 @@ static OVS_STATUS getExistingOvsParentBridge(char * if_name,
     }
     *found = false;
 
-    snprintf(cmd, 250, "ovs-vsctl iface-to-br %s", if_name);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    fp = popen(cmd, "r");
+    OvsActionDebug("%s Cmd: ovs-vsctl iface-to-br %s\n", __func__, if_name);
+    fp = v_secure_popen("r","ovs-vsctl iface-to-br %s",if_name);
     if (!fp)
     {
         return OVS_FAILED_STATUS;
@@ -642,7 +587,7 @@ static OVS_STATUS getExistingOvsParentBridge(char * if_name,
     {
         OvsActionDebug("%s existing parent bridge %s", __func__, existing_bridge);
     }
-    pclose(fp);
+    v_secure_pclose(fp);
     fp = NULL;
 
     /* Remove trailing newline character */
@@ -667,7 +612,6 @@ static OVS_STATUS getExistingLinuxParentBridge(char * if_name,
     char * existing_bridge, size_t size, bool * found)
 {
     size_t len = 0;
-    char cmd[250] = {0};
     char line[64] = {0};
     FILE *fp = NULL;
     char ifpath[128] = {0};
@@ -681,18 +625,13 @@ static OVS_STATUS getExistingLinuxParentBridge(char * if_name,
     *found = false;
 
     snprintf(ifpath, 128, "%s/%s%s", SYS_CLASS_NET_PATH, if_name, LINUX_BRPORT_POSTFIX_PATH);
-    if ((access(ifpath, F_OK) != 0))
-    {
-       OvsActionDebug("%s: Interface Port path %s doesn't exist\n", __func__, ifpath);
-       return OVS_SUCCESS_STATUS;
-    }
 
-    snprintf(cmd, 250, "cat %s", ifpath);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    fp = popen(cmd, "r");
+    OvsActionDebug("%s path: %s\n", __func__, ifpath);
+    fp = fopen(ifpath, "r");
     if (!fp)
     {
-        return OVS_FAILED_STATUS;
+        OvsActionDebug("%s: Interface Port path %s doesn't exist\n", __func__, ifpath);
+        return OVS_SUCCESS_STATUS;
     }
     while (fgets(line, sizeof(line), fp) != NULL)
     {
@@ -703,7 +642,7 @@ static OVS_STATUS getExistingLinuxParentBridge(char * if_name,
             break;
         }
     }
-    pclose(fp);
+    fclose(fp);
     fp = NULL;
 
     if (!bridge)
@@ -735,7 +674,6 @@ static OVS_STATUS getExistingLinuxParentBridge(char * if_name,
 static OVS_STATUS removeExistingInterfacePort(Gateway_Config * req, bool ovs_enabled)
 {
     size_t len = 0;
-    char cmd[250] = {0};
     char existingBridge[32] = {0};
     bool removePort = false;
     bool found = false;
@@ -785,19 +723,16 @@ static OVS_STATUS removeExistingInterfacePort(Gateway_Config * req, bool ovs_ena
     }
 
     /* remove the port from its existing bridge */
-    memset(cmd, 0, sizeof (cmd));
     if (ovs_enabled)
     {
-        snprintf(cmd, 250, "ovs-vsctl del-port %s %s", existingBridge,
-            req->if_name);
+	v_secure_system("ovs-vsctl del-port %s %s", existingBridge,req->if_name);
+   	OvsActionDebug("%s Cmd: ovs-vsctl del-port %s %s\n", __func__, existingBridge,req->if_name);
     }
     else
     {
-        snprintf(cmd, 250, "brctl delif %s %s", existingBridge,
-            req->if_name);
+    	v_secure_system("brctl delif %s %s", existingBridge ,req->if_name);
+    	OvsActionDebug("%s Cmd: brctl delif %s %s\n", __func__, existingBridge ,req->if_name);
     }
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
 
     return status;
 }
@@ -805,7 +740,6 @@ static OVS_STATUS removeExistingInterfacePort(Gateway_Config * req, bool ovs_ena
 static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
     bool * exists)
 {
-    char cmd[250] = {0};
     char ports[128] = {0};
     FILE *fp = NULL;
     char brpath[64] = {0};
@@ -823,49 +757,44 @@ static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
             __func__);
         if (ovs_enabled)
         {
-            snprintf(cmd, 250, "ovs-vsctl add-br %s", req->parent_bridge);
-        }
+        	v_secure_system("ovs-vsctl add-br %s", req->parent_bridge);
+        	OvsActionDebug("%s Cmd: ovs-vsctl add-br %s\n", __func__, req->parent_bridge);
+	}
         else
         {
-            snprintf(cmd, 250, "brctl addbr %s", req->parent_bridge);
+	    v_secure_system("brctl addbr %s", req->parent_bridge);
+        	OvsActionDebug("%s Cmd: brctl addbr %s\n", __func__,  req->parent_bridge);
         }
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s %s", req->parent_bridge,
-            (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,req->parent_bridge,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+        v_secure_system("ifconfig %s %s", req->parent_bridge,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
     }
 
-    memset(cmd, 0, sizeof (cmd));
     if (ovs_enabled)
     {
-        snprintf(cmd, 250, "ovs-vsctl add-port %s %s", req->parent_bridge,
-            req->if_name);
+    	v_secure_system( "ovs-vsctl add-port %s %s", req->parent_bridge,req->if_name);
+    	OvsActionDebug("%s Cmd: ovs-vsctl add-port %s %s\n", __func__, req->parent_bridge,req->if_name);
     }
     else
     {
-        snprintf(cmd, 250, "brctl addif %s %s", req->parent_bridge, req->if_name);
+	v_secure_system("brctl addif %s %s", req->parent_bridge, req->if_name);
+    	 OvsActionDebug("%s Cmd: brctl addif %s %s\n", __func__,  req->parent_bridge, req->if_name);
     }
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
 
-    memset(cmd, 0, sizeof (cmd));
     if (ovs_enabled)
     {
-        snprintf(cmd, 250, "ovs-vsctl list-ports %s", req->parent_bridge);
+    	OvsActionDebug("%s Cmd: ovs-vsctl list-ports %s\n", __func__, req->parent_bridge);
+	fp = v_secure_popen("r","ovs-vsctl list-ports %s",req->parent_bridge);
     }
     else
     {
-        snprintf(cmd, 250, "brctl show %s", req->parent_bridge);
+	OvsActionDebug("%s Cmd: ovs-vsctl list-ports %s\n", __func__, req->parent_bridge);
+	fp = v_secure_popen("r","ovs-vsctl list-ports %s",req->parent_bridge);
+
     }
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    fp = popen(cmd, "r");
     if (!fp)
     {
         return OVS_FAILED_STATUS;
@@ -874,7 +803,7 @@ static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
     {
         OvsActionDebug("existing port: %s", ports);
     }
-    pclose(fp);
+    v_secure_pclose(fp);
     fp = NULL;
 
     return OVS_SUCCESS_STATUS;
@@ -1000,7 +929,6 @@ static OVS_STATUS ovs_setup_port_flows(Gateway_Config * req)
 
 static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 {
-    char cmd[250] = {0};
     OVS_STATUS status = OVS_SUCCESS_STATUS;
 
     if (!req)
@@ -1010,40 +938,30 @@ static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
-        snprintf(cmd, 250, "ovs-vsctl del-br %s", req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ovs-vsctl del-br %s\n", __func__, req->if_name);
+        v_secure_system("ovs-vsctl del-br %s", req->if_name);
         return OVS_SUCCESS_STATUS;
     }
 
-    snprintf(cmd, 250, "ovs-vsctl add-br %s", req->if_name);
-    OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-    system(cmd);
+    OvsActionDebug("%s Cmd: ovs-vsctl add-br %s\n", __func__,req->if_name);
+    v_secure_system("ovs-vsctl add-br %s", req->if_name);
 
     if (strlen(req->inet_addr))
     {
-         memset(cmd, 0, sizeof (cmd));
-         snprintf(cmd, 250, "ifconfig %s %s netmask %s", req->if_name,
-             req->inet_addr, req->netmask);
-         OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-         system(cmd);
+         OvsActionDebug("%s Cmd: ifconfig %s %s netmask %s\n", __func__, req->if_name,req->inet_addr, req->netmask);
+         v_secure_system("ifconfig %s %s netmask %s", req->if_name,req->inet_addr, req->netmask);
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s %s", req->if_name,
-            (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,  req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+        v_secure_system("ifconfig %s %s", req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
     }
 
     if (req->mtu)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s mtu %d", req->if_name, req->mtu);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ifconfig %s mtu %d\n", __func__, req->if_name, req->mtu);
+        v_secure_system("ifconfig %s mtu %d", req->if_name, req->mtu);
     }
 
     // setup bridge related flows at bridge creation
@@ -1054,7 +972,6 @@ static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 
 static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 {
-    char cmd[250] = {0};
 
     if (!req)
     {
@@ -1063,9 +980,8 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
-        snprintf(cmd, 250, "ip link del %s", req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ip link del %s \n", __func__, req->if_name);
+        v_secure_system("ip link del %s", req->if_name);
         return OVS_SUCCESS_STATUS;
     }
 
@@ -1073,26 +989,20 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
     {
         if (g_ovsActionConfig.modelNum == OVS_TG3482G_MODEL)
         {
-            snprintf(cmd, 250, "  ip link add link %s %s type vlan proto 802.1Q id %d",
-                req->parent_ifname, req->if_name, req->vlan_id);
-            OvsActionInfo("%s Cmd: %s\n", __func__, cmd);
-            system(cmd);
+            OvsActionInfo("%s Cmd: ip link add link %s %s type vlan proto 802.1Q id %d\n", __func__, req->parent_ifname, req->if_name, req->vlan_id);
+            v_secure_system( "  ip link add link %s %s type vlan proto 802.1Q id %d",req->parent_ifname, req->if_name, req->vlan_id);
         }
         else
         {
-            snprintf(cmd, 250, "vconfig add %s %d", req->parent_ifname, req->vlan_id);
-            OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-            system(cmd);
+            OvsActionDebug("%s Cmd: vconfig add %s %d\n", __func__,  req->parent_ifname, req->vlan_id);
+            v_secure_system("vconfig add %s %d", req->parent_ifname, req->vlan_id);
         }
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s %s", req->if_name,
-            (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__, req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+        v_secure_system("ifconfig %s %s", req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
     }
 
     if (strlen(req->parent_bridge))
@@ -1104,7 +1014,6 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 
 static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 {
-    char cmd[250] = {0};
 
     if (!req)
     {
@@ -1113,31 +1022,25 @@ static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
-        snprintf(cmd, 250, "ip link del %s", req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ip link del %s\n", __func__,  req->if_name);
+        v_secure_system("ip link del %s", req->if_name);
         return OVS_SUCCESS_STATUS;
     }
 
     if (strlen(req->parent_ifname) && strlen(req->gre_local_inet_addr) &&
         strlen(req->gre_remote_inet_addr))
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250,
-            "ip link add %s type gretap local %s remote %s dev %s tos 1",
+        OvsActionDebug("%s Cmd: ip link add %s type gretap local %s remote %s dev %s tos 1\n", __func__, req->if_name, req->gre_local_inet_addr,req->gre_remote_inet_addr, req->parent_ifname);
+        v_secure_system( "ip link add %s type gretap local %s remote %s dev %s tos 1",
             req->if_name, req->gre_local_inet_addr,
             req->gre_remote_inet_addr, req->parent_ifname);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
-        memset(cmd, 0, sizeof (cmd));
-        snprintf(cmd, 250, "ifconfig %s %s", req->if_name,
+        OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__, req->if_name, (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+        v_secure_system("ifconfig %s %s", req->if_name,
             (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
     }
 
     if (strlen(req->parent_bridge))
@@ -1149,7 +1052,6 @@ static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 
 static OVS_STATUS ovs_addPort(Gateway_Config * req)
 {
-    char cmd[250] = {0};
     OVS_STATUS status = OVS_SUCCESS_STATUS;
 
     if (!req)
@@ -1159,9 +1061,8 @@ static OVS_STATUS ovs_addPort(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
-        snprintf(cmd, 250, "ip link del %s", req->if_name);
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
+        OvsActionDebug("%s Cmd: ip link del %s\n", __func__,  req->if_name);
+        v_secure_system( "ip link del %s", req->if_name);
         return OVS_SUCCESS_STATUS;
     }
     else if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
@@ -1178,10 +1079,9 @@ static OVS_STATUS ovs_addPort(Gateway_Config * req)
             }
         }
 
-        snprintf(cmd, 250, "ifconfig %s %s", req->if_name,
+        OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,  req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+        v_secure_system("ifconfig %s %s", req->if_name,
             (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
-        OvsActionDebug("%s Cmd: %s\n", __func__, cmd);
-        system(cmd);
     }
 
     if (strlen(req->parent_bridge))
@@ -1238,25 +1138,28 @@ void update_openflow_priority_conf()
     char buff[BUFF_SIZE] ={0};
     int num_of_interfaces = 0;
     char tmp_String[TMP_STRING_SIZE]={0};
-    char cmd[CMD_BUFF_SIZE]={0};
     int index=0;
+    char options[200]={0};
+    int ret = 0;
+    unlink("/tmp/of_priority_conf.txt");
+    v_secure_system("ovs-vsctl list-ifaces brlan0 |grep pgd >> /tmp/of_priority_conf.txt");
+    v_secure_system("ovs-vsctl list-ifaces brlan0 |grep wl >> /tmp/of_priority_conf.txt");
+    v_secure_system("ovs-vsctl list-ifaces brlan0 |grep eth >> /tmp/of_priority_conf.txt");
 
-    system("rm -rf /tmp/of_priority_conf.txt");
-    system("ovs-vsctl list-ifaces brlan0 |grep pgd >> /tmp/of_priority_conf.txt");
-    system("ovs-vsctl list-ifaces brlan0 |grep wl >> /tmp/of_priority_conf.txt");
-    system("ovs-vsctl list-ifaces brlan0 |grep eth >> /tmp/of_priority_conf.txt");
-
-    memset(cmd, '\0', CMD_BUFF_SIZE);
-    snprintf(cmd,CMD_BUFF_SIZE, "cat %s |wc -l",OVS_PRIORITY_FILE);
-    fp = popen(cmd, "r");
+    fp = v_secure_popen("r","cat "OVS_PRIORITY_FILE " |wc -l");
     if( fp != NULL) {
         fgets (buff, BUFF_SIZE, fp);
-        pclose(fp);
+        v_secure_pclose(fp);
     }
     num_of_interfaces = atoi(buff);
-    memset(cmd, '\0', CMD_BUFF_SIZE);
-    snprintf(cmd, 4096, "/usr/bin/ovs-ofctl add-flow brlan0 in_port=LOCAL,dl_dst=ff:ff:ff:ff:ff:ff,dl_type=0x0800,udp,tp_src=67,tp_dst=68,actions=");
+    if(num_of_interfaces < 1)
+	    return;
+
+    memset(options, '\0', sizeof(options));
+    snprintf(options,sizeof(options),"in_port=LOCAL,dl_dst=ff:ff:ff:ff:ff:ff,dl_type=0x0800,udp,tp_src=67,tp_dst=68,actions=");
     fp = fopen(OVS_PRIORITY_FILE, "r");
+    if(fp == NULL)
+	    return;
     while(index < num_of_interfaces) {
         if(fp != NULL) {
             memset(tmp_String, '\0', TMP_STRING_SIZE);
@@ -1265,7 +1168,7 @@ void update_openflow_priority_conf()
                 tmp_String[strlen(tmp_String)-1]= ',';
             else
                 tmp_String[strlen(tmp_String)-1]= '\0';
-            strcat(cmd,tmp_String);
+            strcat(options,tmp_String);
         }
         index++;
     }
@@ -1273,7 +1176,13 @@ void update_openflow_priority_conf()
         fclose(fp);
 
     if(num_of_interfaces)
-        system(cmd);
+    {
+        ret = v_secure_system("/usr/bin/ovs-ofctl add-flow brlan0 %s",options);
+	if(ret!=0)
+	{
+            OvsActionDebug("Failed in executing the command via v_secure_system ret val %d \n",ret);
+	}
+    }
     return;
 }
 
