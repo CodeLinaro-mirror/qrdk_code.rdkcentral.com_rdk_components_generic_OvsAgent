@@ -20,6 +20,7 @@
 Description=Ovs Db Server service
 
 [Service]
+AppArmorProfile=-OvsAgent_ovsdb-server_check.sh
 Type=forking
 EnvironmentFile=/etc/device.properties
 ExecStart=/usr/ccsp/ovsagent/OvsAgent_ovsdb-server_check.sh ovs-start bootup
