@@ -68,6 +68,16 @@ static bool SetModelNum(const char * model_num, ovs_action_config * config)
         config->modelNum = OVS_CGM4981COM_MODEL;
         rtn = true;
     }
+    else if (strcmp(model_num, "CGM601TCOM") == 0)
+    {
+        config->modelNum = OVS_CGM601TCOM_MODEL;
+        rtn = true;
+    }
+    else if (strcmp(model_num, "SG417DBCT") == 0)
+    {
+        config->modelNum = OVS_SG417DBCT_MODEL;
+        rtn = true;
+    }
     else if (strcmp(model_num, "CGM4331COM") == 0)
     {
         config->modelNum = OVS_CGM4331COM_MODEL;
@@ -822,6 +832,8 @@ static OVS_STATUS ovs_setup_bridge_flows(Gateway_Config * req)
     if (!g_ovsActionConfig.oneWifiEnabled && ((g_ovsActionConfig.modelNum == OVS_CGM4331COM_MODEL) ||
         (g_ovsActionConfig.modelNum == OVS_CGA4332COM_MODEL) ||
         (g_ovsActionConfig.modelNum == OVS_CGM4981COM_MODEL) ||
+        (g_ovsActionConfig.modelNum == OVS_CGM601TCOM_MODEL) ||
+        (g_ovsActionConfig.modelNum == OVS_SG417DBCT_MODEL) ||
 	(g_ovsActionConfig.modelNum == OVS_SR203_MODEL)))
     {
         if ((status = ovs_setup_brcm_wifi_flows(req)) != OVS_SUCCESS_STATUS)
@@ -894,7 +906,9 @@ static OVS_STATUS ovs_setup_port_flows(Gateway_Config * req)
             (g_ovsActionConfig.modelNum == OVS_TG3482G_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_CGM4331COM_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_CGA4332COM_MODEL) ||
+            (g_ovsActionConfig.modelNum == OVS_CGM601TCOM_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_CGM4981COM_MODEL) ||
+            (g_ovsActionConfig.modelNum == OVS_SG417DBCT_MODEL) ||
             (g_ovsActionConfig.modelNum == OVS_TG4482A_MODEL))
         {
             if ((status = ovs_setup_admin_gui_access(req)) != OVS_SUCCESS_STATUS)

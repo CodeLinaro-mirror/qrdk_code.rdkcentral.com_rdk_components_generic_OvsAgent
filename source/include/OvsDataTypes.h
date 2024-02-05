@@ -117,6 +117,8 @@ typedef enum ovs_device_model
   OVS_CGM4140COM_MODEL, /**< Technicolor XB6. */
   OVS_TG3482G_MODEL,    /**< Arris XB6. */
   OVS_CGM4981COM_MODEL, /** Technicolor XB8. */
+  OVS_CGM601TCOM_MODEL, /** Vantiva XB10. */
+  OVS_SG417DBCT_MODEL, /** sercomm XB10. */
   OVS_CGM4331COM_MODEL, /** Technicolor XB7. */
   OVS_SR213_MODEL,      /** Sky Sharman SR213. */
   OVS_SR300_MODEL,      /** Sky Ada SR300. */
