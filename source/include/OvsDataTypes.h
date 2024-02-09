@@ -126,7 +126,8 @@ typedef enum ovs_device_model
   OVS_WNXL11BWL_MODEL,  /** Sky/Comcast XLE WNXL11BWL. */
   OVS_SR203_MODEL,      /** Sky HUB4 SR203. */
   OVS_TG4482A_MODEL,    /** Commscope XB7. */
-  OVS_CGA4332COM_MODEL  /** Technicolor CBR2. vinoth */
+  OVS_CGA4332COM_MODEL, /** Technicolor CBR2. vinoth */
+  OVS_RPI_MODEL         /** RPI Reference Platform */
 } OVS_DEVICE_MODEL;
 
 #endif /* OVS_DATA_TYPES_H_ */

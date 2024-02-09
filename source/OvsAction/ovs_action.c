@@ -118,6 +118,11 @@ static bool SetModelNum(const char * model_num, ovs_action_config * config)
         config->modelNum = OVS_TG4482A_MODEL;
         rtn = true;
     }
+    else if (strcmp(model_num, "RPI_MOD") == 0)
+    {
+        config->modelNum = OVS_RPI_MODEL;
+        rtn = true;
+    }
     else
     {
         config->modelNum = OVS_UNKNOWN_MODEL;
