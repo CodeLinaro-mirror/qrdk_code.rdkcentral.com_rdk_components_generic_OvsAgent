@@ -881,6 +881,7 @@ static OVS_STATUS ovs_modifyParentBridge(Gateway_Config * req)
         (strcmp(req->parent_bridge, "brlan3") == 0) ||
         (strcmp(req->parent_bridge, "brlan4") == 0) ||
         (strcmp(req->parent_bridge, "brlan5") == 0) ||
+        (strcmp(req->parent_bridge, "brpublic") == 0) ||
         (strcmp(req->parent_bridge, "bropen6g") == 0) ||
         (strcmp(req->parent_bridge, "brsecure6g") == 0))
     {   // RDKB-36101 Setup Xfinity Wifi bridges using Linux bridge utils and not OVS
