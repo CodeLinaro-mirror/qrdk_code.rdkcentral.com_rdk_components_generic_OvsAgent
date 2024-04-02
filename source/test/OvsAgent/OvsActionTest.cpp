@@ -689,7 +689,7 @@ TEST_P(ModelNumBasedTestFixture, ovs_action_add_http_llan0_port_in_bridge_mode)
 
 INSTANTIATE_TEST_SUITE_P(PlatformSpecificOvsActionTests, ModelNumBasedTestFixture,
     ::testing::Values((char*)"CGM4140COM", (char*)"TG3482G",
-                      (char*)"CGM4331COM", (char*)"CGM4981COM"));
+                      (char*)"CGM4331COM", (char*)"CGM4981COM"), (char*)"CGM601TCOM"), (char*)"SG417DBCT"));
 
 // RDKB-35124 and RDKB-42700
 // parent - br1
@@ -1227,6 +1227,8 @@ TEST_P(ModelNumBasedTestFixture, ovs_action_add_brcm_wifi_flows_test)
     expectedCmds.push_back("ovs-vsctl add-port " + parentBridge + " " + ifName);
 
     if ((strcmp(expectedModel, "CGM4331COM") == 0) ||
+        (strcmp(expectedModel, "CGM601TCOM") == 0) ||
+        (strcmp(expectedModel, "SG417DBCT") == 0) ||
         (strcmp(expectedModel, "CGM4981COM") == 0))
     {
         for (int idx = 0; idx < sizeof(eth_types)/sizeof(eth_types[0]); idx++)
