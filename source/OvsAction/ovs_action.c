@@ -26,6 +26,10 @@
 #include "OvsAgentSsp/cosa_api.h"
 #include "secure_wrapper.h"
 
+#ifdef CORE_NET_LIB
+#include <libnet.h>
+#endif
+
 #define MIN_IP_ADDR_STR_LEN 7  // 4+3
 #define MAX_IP_ADDR_STR_LEN 15 // 12+3
 #define MAC_ADDR_STR_LEN    17 // 12+5
@@ -45,6 +49,83 @@ static ovs_action_config g_ovsActionConfig = {0};
 
 static OVS_STATUS getExistingOvsParentBridge(char * if_name,
     char * existing_bridge, size_t size, bool * found);
+
+#ifdef CORE_NET_LIB
+#define isValidSubnetByte(byte) (((byte == 255) || (byte == 254) || (byte == 252) || \
+                                  (byte == 248) || (byte == 240) || (byte == 224) || \
+                                  (byte == 192) || (byte == 128)) ? 1 : 0)
+#define INET_ADDRSTRLEN 16 /* 4*3 + 3 dots + NULL */
+
+void subnet(char *ipv4Addr, char *ipv4Subnet, char *subnet)
+{
+    int l_iFirstByte, l_iSecondByte, l_iThirdByte, l_iFourthByte;
+    int l_iFirstByteSub, l_iSecondByteSub, l_iThirdByteSub, l_iFourthByteSub;
+
+    sscanf(ipv4Addr, "%d.%d.%d.%d", &l_iFirstByte, &l_iSecondByte,
+           &l_iThirdByte, &l_iFourthByte);
+
+    sscanf(ipv4Subnet, "%d.%d.%d.%d", &l_iFirstByteSub, &l_iSecondByteSub,
+           &l_iThirdByteSub, &l_iFourthByteSub);
+
+    l_iFirstByte = l_iFirstByte & l_iFirstByteSub;
+    l_iSecondByte = l_iSecondByte & l_iSecondByteSub;
+    l_iThirdByte = l_iThirdByte & l_iThirdByteSub;
+    l_iFourthByte = l_iFourthByte & l_iFourthByteSub;
+
+    snprintf(subnet, 16, "%d.%d.%d.%d", l_iFirstByte,
+             l_iSecondByte, l_iThirdByte, l_iFourthByte);
+}
+
+unsigned int countSetBits(int byte)
+{
+    unsigned int l_iCount = 0;
+    if (isValidSubnetByte(byte) || 0 == byte)
+    {
+        while (byte)
+        {
+            byte &= (byte-1);
+            l_iCount++;
+        }
+        return l_iCount;
+    }
+    else
+    {
+        OvsActionError("Invalid subnet byte:%d\n", byte);
+        return 0;
+    }
+}
+
+unsigned int mask2cidr(char *subnetMask)
+{
+    int l_iFirstByte, l_iSecondByte, l_iThirdByte, l_iFourthByte;
+    int l_iCIDR = 0;
+
+    sscanf(subnetMask, "%d.%d.%d.%d", &l_iFirstByte, &l_iSecondByte,
+            &l_iThirdByte, &l_iFourthByte);
+
+    l_iCIDR += countSetBits(l_iFirstByte);
+    l_iCIDR += countSetBits(l_iSecondByte);
+    l_iCIDR += countSetBits(l_iThirdByte);
+    l_iCIDR += countSetBits(l_iFourthByte);
+    return l_iCIDR;
+}
+
+void Set_Broadcast_address(char IfName[],char subnetmask[],char IpAddr[])
+{
+    int l_iCIDR;
+    char l_cSubnet[16] = {0};
+    char bcast[INET_ADDRSTRLEN];
+    char cmd[255] = {0};
+
+    l_iCIDR = mask2cidr(subnetmask);
+    subnet(IpAddr, subnetmask, l_cSubnet);
+    OvsActionDebug("%s Adding IP routes\n",__func__);
+    addr_derive_broadcast(IpAddr, l_iCIDR, bcast, INET_ADDRSTRLEN);
+    snprintf(cmd, sizeof(cmd),"%s/%d broadcast %s dev %s", IpAddr, l_iCIDR, bcast, IfName);
+    addr_add(cmd);
+    OvsActionDebug("%s cmd: %s\n", __func__, cmd);
+}
+#endif
 
 static bool SetModelNum(const char * model_num, ovs_action_config * config)
 {
@@ -171,6 +252,9 @@ static OVS_STATUS setupAndRestoreEthSwitchCmds(char *ifName, char *ifPath,
     char parentBridge[32] = {0};
     bool found = false;
     OVS_STATUS status = OVS_SUCCESS_STATUS;
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     OvsActionDebug("%s: Ethernet Port %s exists at %s, under %s, with vlan %s\n",
         __func__, restoreIfName, restorePath, restoreBridge, restoreVlan);
@@ -205,17 +289,71 @@ static OVS_STATUS setupAndRestoreEthSwitchCmds(char *ifName, char *ifPath,
     OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy101 eth_1\n", __func__);
     v_secure_system("/bin/vlan_util add_interface dummy101 eth_1");
 
+#ifdef CORE_NET_LIB
+    sts = interface_remove_from_bridge(ifName);
+    if (sts == CNL_STATUS_SUCCESS) {
+       OvsActionDebug("%s: Removed %s from bridge dummy%s\n", __func__, ifName, ifVlan);
+    }
+    else {
+       OvsActionError("%s: Failed to remove %s from bridge dummy%s\n", __func__, ifName, ifVlan);
+    }
+#else
     OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  ifVlan, ifName);
     v_secure_system("brctl delif dummy%s %s", ifVlan, ifName);
+#endif
 
+#ifdef CORE_NET_LIB
+    sts = interface_remove_from_bridge(restoreIfName);
+    if (sts == CNL_STATUS_SUCCESS) {
+       OvsActionDebug("%s: Removed %s from bridge dummy%s\n", __func__, restoreIfName, restoreVlan);
+    }
+    else {
+       OvsActionError("%s: Failed to remove %s from bridge dummy%s\n", __func__, restoreIfName, restoreVlan);
+    }
+#else
     OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  restoreVlan, restoreIfName);
     v_secure_system("brctl delif dummy%s %s", restoreVlan, restoreIfName);
+#endif
 
+#ifdef CORE_NET_LIB
+    sts = interface_down("dummy100");
+    if (sts == CNL_STATUS_SUCCESS) {
+        OvsActionDebug("%s: Successfully brought down interface dummy100\n", __func__);
+        sts = bridge_delete("dummy100");
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Successfully deleted bridge dummy100\n", __func__);
+        }
+        else {
+            OvsActionError("%s: Failed to delete bridge dummy100\n", __func__);
+        }
+    }
+    else {
+       OvsActionError("%s: Failed to bring down interface dummy100\n", __func__);
+    }
+#else
     OvsActionDebug("%s Cmd: ifconfig dummy100 down; brctl delbr dummy100\n", __func__);
     v_secure_system("ifconfig dummy100 down; brctl delbr dummy100");
+#endif
 
+#ifdef CORE_NET_LIB
+    sts = interface_down("dummy101");
+    if (sts == CNL_STATUS_SUCCESS) {
+        OvsActionDebug("%s: Successfully brought down interface dummy101\n", __func__);
+        sts = bridge_delete("dummy101");
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Successfully deleted bridge dummy101\n", __func__);
+        }
+        else {
+           OvsActionError("%s: Failed to delete bridge dummy101\n", __func__);
+        }
+    }
+    else {
+       OvsActionError("%s: Failed to bring down interface dummy101\n", __func__);
+    }
+#else
     OvsActionDebug("%s Cmd: ifconfig dummy101 down; brctl delbr dummy101\n", __func__);
     v_secure_system("ifconfig dummy101 down; brctl delbr dummy101");
+#endif
 
     if (restoreBridge)
     {
@@ -246,6 +384,10 @@ static OVS_STATUS setupEthSwitchCmds(char *ifName, char *ifPath, char *ifVlan)
 {
     OVS_STATUS status = OVS_SUCCESS_STATUS;
 
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+    char cmd[256] = {0};
+#endif
     OvsActionDebug("%s Cmd: /bin/vlan_util add_group dummy%s %s\n", __func__, ifVlan, ifVlan);
     v_secure_system("/bin/vlan_util add_group dummy%s %s", ifVlan, ifVlan);
 
@@ -258,11 +400,40 @@ static OVS_STATUS setupEthSwitchCmds(char *ifName, char *ifPath, char *ifVlan)
     OvsActionDebug("%s Cmd: /bin/vlan_util add_interface dummy%s %s\n", __func__, ifVlan, PUMA7_PORT2_NAME);
     v_secure_system( "/bin/vlan_util add_interface dummy%s "PUMA7_PORT2_NAME, ifVlan);
 
+#ifdef CORE_NET_LIB
+    sts = interface_remove_from_bridge(ifName);
+    if (sts == CNL_STATUS_SUCCESS) {
+       OvsActionDebug("%s: Removed %s from bridge dummy%s\n", __func__, ifName, ifVlan);
+    }
+    else {
+       OvsActionError("%s: Failed to remove %s from bridge dummy%s\n", __func__, ifName, ifVlan);
+    }
+#else
     OvsActionDebug("%s Cmd: brctl delif dummy%s %s\n", __func__,  ifVlan, ifName);
     v_secure_system("brctl delif dummy%s %s", ifVlan, ifName);
+#endif
 
+#ifdef CORE_NET_LIB
+    memset(cmd, 0, sizeof(cmd));
+    snprintf(cmd, sizeof(cmd), "dummy%s", ifVlan);
+    sts = interface_down(cmd);
+    if (sts == CNL_STATUS_SUCCESS) {
+        OvsActionDebug("%s: Successfully brought down interface %s\n", __func__, cmd);
+        sts = bridge_delete(cmd);
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Successfully deleted bridge %s\n", __func__, cmd);
+        }
+        else {
+            OvsActionError("%s: Failed to delete bridge %s\n", __func__, cmd);
+        }
+    }
+    else {
+       OvsActionError("%s: Failed to bring down interface %s\n", __func__, cmd);
+    }
+#else
     OvsActionDebug("%s Cmd: ifconfig dummy%s down; brctl delbr dummy%s\n", __func__, ifVlan, ifVlan);
     v_secure_system("ifconfig dummy%s down; brctl delbr dummy%s", ifVlan, ifVlan);
+#endif
 
     if (access(ifPath, F_OK) == 0)
     {
@@ -292,6 +463,9 @@ static OVS_STATUS ovs_setupEthSwitch(char *ifName)
     bool found = false;
     bool ethBhaulFound = false;
     OVS_STATUS status = OVS_SUCCESS_STATUS;
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (!ifName)
     {
@@ -368,8 +542,18 @@ static OVS_STATUS ovs_setupEthSwitch(char *ifName)
         OvsActionDebug("%s Cmd: ip link add link %s %s type vlan proto 802.1Q id %s\n", __func__,  PUMA7_ETH1_NAME, ETH_BHAUL_IF_NAME, ETH_BHAUL_VLAN);
         v_secure_system("ip link add link "PUMA7_ETH1_NAME" "ETH_BHAUL_IF_NAME" type vlan proto 802.1Q id "ETH_BHAUL_VLAN);
 
+#ifdef CORE_NET_LIB
+        sts = interface_up(ETH_BHAUL_IF_NAME);
+        if (sts == CNL_STATUS_SUCCESS) {
+            OvsActionDebug("%s: Successfully brought up interface %s\n", __func__, ETH_BHAUL_IF_NAME);
+        }
+        else {
+            OvsActionError("%s: Failed to bring up interface %s\n", __func__, ETH_BHAUL_IF_NAME);
+        }
+#else
         OvsActionDebug("%s Cmd: ifconfig %s up\n", __func__,  ETH_BHAUL_IF_NAME);
         v_secure_system("ifconfig "ETH_BHAUL_IF_NAME" up");
+#endif
 
         OvsActionDebug("%s Cmd: ovs-vsctl add-port %s %s\n", __func__,  ETH_BHAUL_BR_NAME,ETH_BHAUL_IF_NAME);
         v_secure_system("ovs-vsctl add-port "ETH_BHAUL_BR_NAME" "ETH_BHAUL_IF_NAME);
@@ -703,6 +887,9 @@ static OVS_STATUS removeExistingInterfacePort(Gateway_Config * req, bool ovs_ena
     bool removePort = false;
     bool found = false;
     OVS_STATUS status = OVS_SUCCESS_STATUS;
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (ovs_enabled)
     {
@@ -755,8 +942,18 @@ static OVS_STATUS removeExistingInterfacePort(Gateway_Config * req, bool ovs_ena
     }
     else
     {
+#ifdef CORE_NET_LIB
+        sts = interface_remove_from_bridge(req->if_name);
+        if (sts == CNL_STATUS_SUCCESS) {
+            OvsActionDebug("%s: Removed %s from bridge dummy%s\n", __func__, req->if_name, existingBridge);
+        }
+        else {
+            OvsActionError("%s: Failed to remove %s from bridge dummy%s\n", __func__, req->if_name, existingBridge);
+        }
+#else
     	v_secure_system("brctl delif %s %s", existingBridge ,req->if_name);
     	OvsActionDebug("%s Cmd: brctl delif %s %s\n", __func__, existingBridge ,req->if_name);
+#endif
     }
 
     return status;
@@ -768,6 +965,9 @@ static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
     char ports[128] = {0};
     FILE *fp = NULL;
     char brpath[64] = {0};
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (!req || !exists)
     {
@@ -787,15 +987,48 @@ static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
 	}
         else
         {
+#ifdef CORE_NET_LIB
+        sts = bridge_create(req->parent_bridge);
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Added bridge %s\n", __func__, req->parent_bridge);
+        }
+        else {
+            OvsActionError("%s: Failed to add bridge %s\n", __func__, req->parent_bridge);
+        }
+#else
 	    v_secure_system("brctl addbr %s", req->parent_bridge);
         	OvsActionDebug("%s Cmd: brctl addbr %s\n", __func__,  req->parent_bridge);
+#endif
         }
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
+#ifdef CORE_NET_LIB
+        if (req->if_cmd==OVS_IF_UP_CMD)
+        {
+            sts = interface_up(req->parent_bridge);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought up bridge %s\n", __func__, req->parent_bridge);
+            }
+            else {
+                OvsActionError("%s: Failed to bring up bridge %s\n", __func__, req->parent_bridge);
+            }
+        }
+        else
+        {
+            sts = interface_down(req->parent_bridge);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought down bridge %s\n", __func__, req->parent_bridge);
+            }
+            else {
+                OvsActionError("%s: Failed to bring down bridge %s\n", __func__, req->parent_bridge);
+            }
+        }
+#else
         OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,req->parent_bridge,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
         v_secure_system("ifconfig %s %s", req->parent_bridge,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+#endif
     }
 
     if (ovs_enabled)
@@ -805,8 +1038,18 @@ static OVS_STATUS configureParentBridge(Gateway_Config * req, bool ovs_enabled,
     }
     else
     {
+#ifdef CORE_NET_LIB
+        sts = interface_add_to_bridge(req->parent_bridge, req->if_name);
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Added interface %s to bridge %s\n", __func__, req->if_name, req->parent_bridge);
+        }
+        else {
+            OvsActionError("%s: Failed to add interface %s to bridge %s\n", __func__, req->if_name, req->parent_bridge);
+        }
+#else
 	v_secure_system("brctl addif %s %s", req->parent_bridge, req->if_name);
     	 OvsActionDebug("%s Cmd: brctl addif %s %s\n", __func__,  req->parent_bridge, req->if_name);
+#endif
     }
 
     if (ovs_enabled)
@@ -962,6 +1205,9 @@ static OVS_STATUS ovs_setup_port_flows(Gateway_Config * req)
 static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 {
     OVS_STATUS status = OVS_SUCCESS_STATUS;
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (!req)
     {
@@ -980,20 +1226,68 @@ static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 
     if (strlen(req->inet_addr))
     {
+#ifdef CORE_NET_LIB
+        interface_set_ip(req->if_name, req->inet_addr);
+        Set_Broadcast_address(req->if_name, req->netmask, req->inet_addr);
+        sts = interface_set_netmask(req->if_name, req->netmask);
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Successfully set netmask %s for interface %s\n", __func__, req->netmask, req->if_name);
+        }
+        else {
+           OvsActionError("%s: Failed to set netmask %s for interface %s\n", __func__, req->netmask, req->if_name);
+        }
+#else
          OvsActionDebug("%s Cmd: ifconfig %s %s netmask %s\n", __func__, req->if_name,req->inet_addr, req->netmask);
          v_secure_system("ifconfig %s %s netmask %s", req->if_name,req->inet_addr, req->netmask);
+#endif
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
+#ifdef CORE_NET_LIB
+        if (req->if_cmd==OVS_IF_UP_CMD)
+        {
+            sts = interface_up(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought up bridge %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring up bridge %s\n", __func__, req->if_name);
+            }
+        }
+        else
+        {
+            sts = interface_down(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought down bridge %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring down bridge %s\n", __func__, req->if_name);
+            }
+        }
+
+#else
         OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,  req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
         v_secure_system("ifconfig %s %s", req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+#endif
     }
 
     if (req->mtu)
     {
+#ifdef CORE_NET_LIB
+        char mtu[8] = {0};
+        snprintf(mtu, sizeof(mtu), "%d", req->mtu);
+        sts = interface_set_mtu(req->if_name, mtu);
+        if (sts == CNL_STATUS_SUCCESS) {
+           OvsActionDebug("%s: Successfully set MTU %d for interface %s\n", __func__, req->mtu, req->if_name);
+        }
+        else {
+           OvsActionError("%s: Failed to set MTU %d for interface %s\n", __func__, req->mtu, req->if_name);
+        }
+#else
         OvsActionDebug("%s Cmd: ifconfig %s mtu %d\n", __func__, req->if_name, req->mtu);
         v_secure_system("ifconfig %s mtu %d", req->if_name, req->mtu);
+#endif
     }
 
     // setup bridge related flows at bridge creation
@@ -1004,6 +1298,9 @@ static OVS_STATUS ovs_createBridge(Gateway_Config * req)
 
 static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 {
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (!req)
     {
@@ -1012,8 +1309,18 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
+#ifdef CORE_NET_LIB
+        sts = interface_delete(req->if_name);
+        if (sts == CNL_STATUS_SUCCESS) {
+            OvsActionDebug("%s: Successfully deleted %s\n", __func__, req->if_name);
+        }
+        else {
+            OvsActionError("%s: Failed to delete %s\n", __func__, req->if_name);
+        }
+#else
         OvsActionDebug("%s Cmd: ip link del %s \n", __func__, req->if_name);
         v_secure_system("ip link del %s", req->if_name);
+#endif
         return OVS_SUCCESS_STATUS;
     }
 
@@ -1026,15 +1333,49 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
         }
         else
         {
+#ifdef CORE_NET_LIB
+            sts = vlan_create(req->parent_ifname, req->vlan_id);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Created vlan %d on interface %s\n", __func__, req->vlan_id, req->parent_ifname);
+            }
+            else {
+                OvsActionError("%s: Failed to create vlan %d on interface %s\n", __func__, req->vlan_id, req->parent_ifname);
+            }
+#else
             OvsActionDebug("%s Cmd: vconfig add %s %d\n", __func__,  req->parent_ifname, req->vlan_id);
             v_secure_system("vconfig add %s %d", req->parent_ifname, req->vlan_id);
+#endif
         }
     }
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
+#ifdef CORE_NET_LIB
+        if (req->if_cmd==OVS_IF_UP_CMD)
+        {
+            sts = interface_up(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought up vlan %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring up vlan %s\n", __func__, req->if_name);
+            }
+        }
+        else
+        {
+            sts = interface_down(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought down vlan %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring down vlan %s\n", __func__, req->if_name);
+            }
+        }
+
+#else
         OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__, req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
         v_secure_system("ifconfig %s %s", req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+#endif
     }
 
     if (strlen(req->parent_bridge))
@@ -1046,7 +1387,9 @@ static OVS_STATUS ovs_createVlan(Gateway_Config * req)
 
 static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 {
-
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
     if (!req)
     {
         return OVS_FAILED_STATUS;
@@ -1054,8 +1397,18 @@ static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
+#ifdef CORE_NET_LIB
+        sts = interface_delete(req->if_name);
+        if (sts == CNL_STATUS_SUCCESS) {
+            OvsActionDebug("%s: Successfully deleted %s\n", __func__, req->if_name);
+        }
+        else {
+            OvsActionError("%s: Failed to delete %s\n", __func__, req->if_name);
+        }
+#else
         OvsActionDebug("%s Cmd: ip link del %s\n", __func__,  req->if_name);
         v_secure_system("ip link del %s", req->if_name);
+#endif
         return OVS_SUCCESS_STATUS;
     }
 
@@ -1070,9 +1423,32 @@ static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 
     if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
     {
+#ifdef CORE_NET_LIB
+        if (req->if_cmd==OVS_IF_UP_CMD)
+        {
+            sts = interface_up(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought up GRE %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring up GRE %s\n", __func__, req->if_name);
+            }
+        }
+        else
+        {
+            sts = interface_down(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought down GRE %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring down GRE %s\n", __func__, req->if_name);
+            }
+        }
+#else
         OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__, req->if_name, (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
         v_secure_system("ifconfig %s %s", req->if_name,
             (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+#endif
     }
 
     if (strlen(req->parent_bridge))
@@ -1085,6 +1461,9 @@ static OVS_STATUS ovs_createGRE(Gateway_Config * req)
 static OVS_STATUS ovs_addPort(Gateway_Config * req)
 {
     OVS_STATUS status = OVS_SUCCESS_STATUS;
+#ifdef CORE_NET_LIB
+    libnet_status sts = CNL_STATUS_SUCCESS;
+#endif
 
     if (!req)
     {
@@ -1093,8 +1472,18 @@ static OVS_STATUS ovs_addPort(Gateway_Config * req)
 
     if (req->if_cmd == OVS_IF_DELETE_CMD)
     {
+#ifdef CORE_NET_LIB
+        sts = interface_delete(req->if_name);
+        if (sts == CNL_STATUS_SUCCESS) {
+            OvsActionDebug("%s: Successfully deleted %s\n", __func__, req->if_name);
+        }
+        else {
+            OvsActionError("%s: Failed to delete %s\n", __func__, req->if_name);
+        }
+#else
         OvsActionDebug("%s Cmd: ip link del %s\n", __func__,  req->if_name);
         v_secure_system( "ip link del %s", req->if_name);
+#endif
         return OVS_SUCCESS_STATUS;
     }
     else if (req->if_cmd==OVS_IF_UP_CMD || req->if_cmd==OVS_IF_DOWN_CMD)
@@ -1111,9 +1500,32 @@ static OVS_STATUS ovs_addPort(Gateway_Config * req)
             }
         }
 
+#ifdef CORE_NET_LIB
+        if (req->if_cmd==OVS_IF_UP_CMD)
+        {
+            sts = interface_up(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought up GRE %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring up GRE %s\n", __func__, req->if_name);
+            }
+        }
+        else
+        {
+            sts = interface_down(req->if_name);
+            if (sts == CNL_STATUS_SUCCESS) {
+                OvsActionDebug("%s: Brought down interface %s\n", __func__, req->if_name);
+            }
+            else {
+                OvsActionError("%s: Failed to bring down interface %s\n", __func__, req->if_name);
+            }
+        }
+#else
         OvsActionDebug("%s Cmd: ifconfig %s %s\n", __func__,  req->if_name,(req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
         v_secure_system("ifconfig %s %s", req->if_name,
             (req->if_cmd==OVS_IF_UP_CMD ? "up" : "down"));
+#endif
     }
 
     if (strlen(req->parent_bridge))
